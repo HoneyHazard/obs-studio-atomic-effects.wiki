@@ -1,5 +1,3 @@
-# Building and Running on Windows
-
 Everything is based on the official OBS instructions at:
 https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build-directions
 
