@@ -24,6 +24,7 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - `QTDIR`: mine is `C:\Qt\5.10.1\msvc2017_64`
 - `Qt5Widgets_DIR`: mine is `C:\Qt\5.10.1\msvc2017_64\lib\cmake\Qt5Widgets`
 - `Qt5Svg_DIR`: mine is `C:\Qt\5.10.1\msvc2017_64\lib\cmake\Qt5Svg`
+- `QT_QPA_PLATFORM_PLUGIN_PATH`: mine is `C:\Qt\5.10.1\msvc2017_64\plugins\platforms`
 
 ## Extend `PATH` variable to include depency binaries path
 - Mine is at `C:\obs-deps\win64\bin`
