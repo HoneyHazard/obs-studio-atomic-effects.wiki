@@ -35,4 +35,3 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - Use CMake to configure and generate a build directory. 
 - If I've listed all the steps correctly, and you followed them all correctly, you shouldn't need any additional CMake tweakery
 - After building (I recommend debug), you will be able to run OBS from the binaries directory. Mine is at `C:\Users\admin\Documents\builds\obs-studio-atomic-effects-Desktop_x86_windows_msvc2017_pe_64bit-Debug\rundir\Debug\bin\64bit`
-- This is as far as I got. I will be figuring out how to run in debugger, and how to make atomic stuff work with D3D
