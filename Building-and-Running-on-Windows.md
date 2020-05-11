@@ -9,7 +9,6 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 ## Grab Visual Studio 2017 
 - Community Edition is free. You will need an account; all is free.
 - https://my.visualstudio.com/Downloads?q=visual%20studio%202017&wt.mc_id=o~msft~vscom~older-downloads
-- Make sure you select Visual C++ and Windows 10 SDK during install.
 
 ## Get the latest Windows 10 SDK
 - Download here: https://developer.microsoft.com/en-us/windows/downloads/windows-10-sdk/
