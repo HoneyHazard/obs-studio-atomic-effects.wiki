@@ -14,7 +14,7 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - To be safe also check "C++/CLI support for v142 build tools(14.26)"
 
 ## Download prebuilt dependencies provided by OBS folks
-- https://obsproject.com/downloads/dependencies2017.zip
+- https://obsproject.com/downloads/dependencies2019.zip
 - I unpacked mine to `c:\obs-deps`
 
 ## Get Qt 5.10.1 provided by OBS folks
@@ -23,10 +23,10 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 
 ## Configure system environment variables
 - `DepsPath`: mine is `c:\obs-deps\win64`
-- `QTDIR`: mine is `C:\Qt\5.10.1\msvc2017_64`
-- `Qt5Widgets_DIR`: mine is `C:\Qt\5.10.1\msvc2017_64\lib\cmake\Qt5Widgets`
-- `Qt5Svg_DIR`: mine is `C:\Qt\5.10.1\msvc2017_64\lib\cmake\Qt5Svg`
-- `QT_QPA_PLATFORM_PLUGIN_PATH`: mine is `C:\Qt\5.10.1\msvc2017_64\plugins\platforms`
+- `QTDIR`: mine is `C:\Qt\5.10.1\msvc2019_64`
+- `Qt5Widgets_DIR`: mine is `C:\Qt\5.10.1\msvc2019_64\lib\cmake\Qt5Widgets`
+- `Qt5Svg_DIR`: mine is `C:\Qt\5.10.1\msvc2019_64\lib\cmake\Qt5Svg`
+- `QT_QPA_PLATFORM_PLUGIN_PATH`: mine is `C:\Qt\5.10.1\msvc2019_64\plugins\platforms`
 
 ## Extend `PATH` variable to include depency binaries path
 - Mine is at `C:\obs-deps\win64\bin`
@@ -37,4 +37,4 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - Use CMake or CMake-enabled IDE to configure and generate a build strucutre.
     - Make sure you specify "Visual Studio 16 2019" as the generator for the project
 - If I've listed all the steps correctly, and you followed them all correctly, you shouldn't need any additional CMake tweakery
-- After building (I recommend debug), you will be able to run OBS from the binaries directory. Mine is at `C:\Users\admin\Documents\builds\obs-studio-atomic-effects-Desktop_x86_windows_msvc2017_pe_64bit-Debug\rundir\Debug\bin\64bit`
+- After building (I recommend debug), you will be able to run OBS from the binaries directory. Mine is at `C:\Users\admin\Documents\builds\obs-studio-atomic-effects-Desktop_x86_windows_msvc2019_pe_64bit-Debug\rundir\Debug\bin\64bit`
