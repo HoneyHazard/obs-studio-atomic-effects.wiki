@@ -6,12 +6,12 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - Git for Windows: https://gitforwindows.org/
 - CMake: https://cmake.org/download/
 
-## Grab Visual Studio 2017 
-- Community Edition is free. You will need an account; all is free.
-- https://my.visualstudio.com/Downloads?q=visual%20studio%202017&wt.mc_id=o~msft~vscom~older-downloads
-
-## Get the latest Windows 10 SDK
-- Download here: https://developer.microsoft.com/en-us/windows/downloads/windows-10-sdk/
+## Grab Visual Studio 2019 (with Windows 10 SDK)
+- Community Edition is free. You may need an account; all is free.
+- Download Community Edition here: https://visualstudio.microsoft.com/downloads/
+- During installation, make sure you check "Desktop development with C++"
+- Make sure you check "Windows 10 SDK" (10.0.18362 or higher)
+- To be safe also check "C++/CLI support for v142 build tools(14.26)"
 
 ## Download prebuilt dependencies provided by OBS folks
 - https://obsproject.com/downloads/dependencies2017.zip
