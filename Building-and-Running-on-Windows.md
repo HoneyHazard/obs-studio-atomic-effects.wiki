@@ -28,8 +28,8 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - `Qt5Svg_DIR`: mine is `C:\Qt\5.10.1\msvc2017_64\lib\cmake\Qt5Svg`
 - `QT_QPA_PLATFORM_PLUGIN_PATH`: mine is `C:\Qt\5.10.1\msvc2017_64\plugins\platforms`
 
-## Extend `PATH` variable to include depency binaries path
-- Mine is at `C:\obs-deps\win64\bin`
+## Extend `PATH` variable to include depency binaries path and Qt binaries path
+- Mine are at `C:\obs-deps\win64\bin` and `C:\Qt\5.10.1\msvc2017_64\bin`
 
 ## Follow through with the clone and build of our fork
 - I recommend setting up SSH keys; you probably know how
