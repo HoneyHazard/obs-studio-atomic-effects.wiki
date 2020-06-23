@@ -37,4 +37,4 @@ https://github.com/obsproject/obs-studio/wiki/Install-Instructions#windows-build
 - Use CMake or CMake-enabled IDE to configure and generate a build strucutre.
     - Make sure you specify "Visual Studio 16 2019" as the generator for the project
 - If I've listed all the steps correctly, and you followed them all correctly, you shouldn't need any additional CMake tweakery
-- After building (I recommend debug), you will be able to run OBS from the binaries directory. Mine is at `C:\Users\admin\Documents\builds\obs-studio-atomic-effects-Desktop_x86_windows_msvc2017_pe_64bit-Debug\rundir\Debug\bin\64bit`
+- After building (I recommend debug), you will be able to run OBS from the binaries directory. Mine is at `C:\Users\admin\Documents\builds\obs-studio-atomic-effects`
