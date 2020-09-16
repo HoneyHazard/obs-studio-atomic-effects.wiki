@@ -1,0 +1,191 @@
+# General technology changes in the obs-atomic-effects fork of OBS
+- Introduce results; they are tied to respective params
+- Results are passed in a lot like other params BEFORE draw; they are also fetched back as results AFTER draw
+- only one type of result is supported, which is `atomic_uint32`. This type enables atomic increments of a counter, which allows us to use the Pixel Match Switcher plugin
+- D3D11: change from `ps_4_0` to `ps_5_0` shader model to support UAV variables
+- OpenGL: change `#version 330` to `#version 460` to support atomic counters
+
+# Effect
+Effects provide a cross platform wrappers for GLSL and HLSL shaders.
+
+Here the goal was to introduce layout syntax from GLSL to permit atomic_uint use by GLSL
+
+# libobs-d3d11
+
+d3d11-shaderprocessor: 
+- ShaderProcessor::ReplaceLayout
+    - uses binding; does NOT use offset
+- introduced UAV buffer and mapping system (uses binding)
+
+d3d11-shader:
+- gs_pixel_shader
+	- using ps_5_0 shader model to support UAV variables
+	- TODO: should gs_vertex shader also support UAV?
+- BuildUavBuffer
+    - uses binding, does NOT use offset
+- gs_shader_set_atomic_uint: similar to others
+- gs_shader_get_atomic_uint: returns value from curValue array of gs_sparam_t
+
+d3d11-subsystem
+- gs_shader
+    - introduced UAV buffers and data arrays
+	- UpdateParams also updates UAV data for atomic uints
+- gs_shader_param:
+    - layoutBinding, layoutOffset, isResult
+- gs_shader_result:
+    - param = pointer to param
+	- curValue vector
+- device_draw
+	- downloads results after draw
+    - TODO: does it need try/catch when downloading results?
+	
+gl-shader
+- gl_add_param:
+    - takes as input shader_var*
+	- if param type is GS_SHADER_PARAM_ATOMIC_UINT saves layout binding and offset
+	- if param.is_result call gl_add_result
+- gl_add_result:
+    - adds result that knows the name of the param
+	- describe what happens later
+- init_atomic_buffer:
+    - uses binding; does NOT use offset
+	- assigns buffer_id uses by gs_shader_param
+- gs_shader_set_atomic_uint (similar to regular params)
+- gs_shader_get_atomic_uint: returns value from curValue array of gs_sparam_t
+- program_set_param_data (when atomic_uint)
+    - glBindBuffer, glBindBufferBase, glBufferSubData to interact with GL_ATOMIC_COUNTER_BUFFER
+- assign_program_param
+	- skips fetching of the uniform location for atomic uint; everything else unchanged
+- assign_program_shader_results
+    - for each result, finds its parameters by name
+- assign_program_results
+	- calls assign_program_shader_results for vertex and fragment shader
+- gs_program_create
+	- also calls assign_program_results
+- gs_program_destroy
+	- also frees up results
+- gs_shader_destroy
+    - also destroyes results after params
+- gs_shader_get_result
+    - copies from cur_value array of gs_sresult_t into darray *dst
+
+gl-shaderparser
+- gl_write_var (for atomic_uint)
+    - writes layout sent ence, incl. binding AND offset
+	- TODO: reimplement without snprintf
+- gl_shader_buildstring
+    - change #version 330 to #version 460 to support atomic counters
+	- TODO: evaluate alternative
+	  dstr_copy(&glsp->gl_string,
+                "#extension GL_ARB_shader_atomic_counters : enable\n\n");	
+	  but this is creates compile bugs for shaders that don't need atomic uint
+	  
+gl-subsystem
+- gs_shader_param:
+    - buffer_id
+	- layout_binding, layout_offset, is_result
+- gs_shader_result
+     - stores a copy of result/param name + cur_value array
+- gs_shader
+	 - has an array of results
+- program_result
+	 - a pointer to gs_shader_result and that's it
+	 - also has an array of program_results
+- gs_program
+
+effect-parser
+- ep_param
+	- is_result, layout_binding, layout_offset
+- ep_parse_param()
+	- is_result, layout_binding, layout_offset
+- ep_param_init()
+	- is_result, layout_binding, layout_offset
+- ep_parse_other()
+	- is_result, layout_binding, layout_offset
+	- calls ep_parse_layout() if token is a layout
+	- set is_result to true when token is atomic_uint
+	- calls ep_parse_param
+- ep_write_param
+	- add array of strings used_results
+	- builds layout_str for atomic_uint params
+	    - TODO: can be done without snprintf?
+	- if param->is_result -> add to used_results array of strings
+- ep_write_func_param_deps, ep_write_func_func_deps, ep_write_func, ep_makeshaderstring
+	- add array of strings used_results 
+	- used_results gets passed down to ep_write_param
+- ep_compile_result
+	- finds corresponding param in params, builds gs_effect_result that holds the same name
+- ep_compilepass_shaderresults
+	- input: effect_parser, used_results array
+	- builds mapping of shader result to effect results in pass_results array
+- ep_compile_pass_shader
+	- add used_results
+	- pass_results initialized to pass->program_results.da
+	- add a call to ep_compilepass_shaderresults, used_results and pass_results passed in
+
+effect
+- gs_effect_result
+	- name, type, cur_val
+- pass_shaderresult
+	- mapping of gs_effect_result to gs_sresult_t
+- gs_effect_pass
+	- stores program_results = array of pass_shaderresult
+- gs_effect
+	- stores results = array of gs_effect_result
+
+- download_results
+	- input: results = gs_effect_result-to-gs_sresult_t mapping
+	- uses eresult-to-sresult mapping to fetch result data
+- gs_technique_end_pass
+	- add call to download_results
+- gs_effect_get_result_by_name
+	- looks up gs_effect_result* by name
+- effect_setval_inline
+	- param value always updated for GS_SHADER_PARAM_ATOMIC_UINT
+- gs_effect_set_atomic_uint
+	- similar to others; just sets data
+- gs_effect_get_atomic_uint_result
+	- input: result is gs_erestult_t*
+	- fetch and return value from the eresult
+- effect_pass_free	
+	- also frees the program_results array
+- effect_free
+	- also frees the results array
+	
+graphics_import, graphics-internal.h, graphics
+- gs_sresult_t *(*gs_shader_get_result_by_name)(gs_shader_t *program, const char *name);
+- void (*gs_shader_set_atomic_uint)(gs_sparam_t *param, unsigned int val);
+- void (*gs_shader_get_result)(gs_sresult_t *result, struct darray *dst);
+- unsigned int (*gs_shader_get_atomic_uint)(gs_sparam_t *param);
+
+graphics
+- gs_sresult_t -> gs_shader_result, gs_eresult_t -> gs_effect_result
+- GS_SHADER_PARAM_ATOMIC_UINT added to gs_shader_param_type
+- gs_effect_get_result_by_idx
+- gs_effect_get_result_by_name
+- void gs_effect_set_atomic_uint(gs_eparam_t *param, unsigned int val)
+- unsigned int gs_effect_get_atomic_uint_result(gs_eresult_t *result);
+
+shader-parser
+- shader_var
+	- add members: is_result, layout_binding, layout_offset
+- shader_var_init_param
+	- add params: is_result, layout_binding, layout_offset; set to members
+- sp_parse_layout
+	- input: shader_parsers*
+	- output: unsigned int* binding and unsigned int* offset
+- sp_parse_param
+	- add inputs: is_result, lo_binding, lo_offset
+	- pass those down to shader_var_init_param
+- sp_parse_other
+	- add vars: is_result, lo_binding, lo_offset
+	- these are passed down to sp_parse_param
+	- calls sp_parse_layout when token is "layout"
+	- set is_result to true when type is "atomic_uint"
+	
+obs-display
+- resizing of display causes an error when gs_resize is called and UAV is involved, so...
+- obs_display_init
+	- store a copy of gs_init_data in init_data member
+- render_display_begin
+	- if size is changing, destroy a swap chain and reinitialize the swap chain, instead of calling gs_resize
