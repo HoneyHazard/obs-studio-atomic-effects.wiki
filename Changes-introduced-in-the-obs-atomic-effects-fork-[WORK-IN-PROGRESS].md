@@ -5,11 +5,11 @@
 - D3D11: change from `ps_4_0` to `ps_5_0` shader model to support UAV variables
 - OpenGL: change `#version 330` to `#version 460` to support atomic counters
 
-# effect
+# Effects
 
-Effects provide a cross platform wrappers for GLSL and HLSL shader use. 
-There are abstraction for effect parameters that are connected with actual 
-shader parameters. We try to mirror these pathways as we introduce 
+Effects provide a cross platform wrappers for GLSL and HLSL shader use.
+There are abstraction for effect parameters that are connected with actual
+shader parameters. We try to mirror these pathways as we introduce
 new pathways to interfacing with program and shader __results__.
 
 ## gs_effect [new members]
@@ -17,7 +17,7 @@ This struct provides a high level interface for interfacing with effect paramete
 It has an array of parameter data structures, so we also add an array of `gs_effect_result`.
 
 ## gs_effect_result [new struct]
-High level interface for interacting with a result.
+High level interface for interfacing with a result.
 
 Members are:
 - `name` result name
@@ -25,13 +25,11 @@ Members are:
 - `cur_val` value that was last retrieved from result
 
 ## pass_shaderresult [new struct]
-Serves as mapping of high level result interface `gs_effect_result` to lower
-level shader result interface handle `gs_sresult_t`.
+Serves as mapping of high level result interface `gs_effect_result` to lower-level shader result interface handle `gs_sresult_t`. Analogous to `pass_shaderparam`.
 
 ## gs_effect_pass [added members]
-Has handle pointers for vertex and pixel shaders, and structures for 
-`program_results` is an array of `pass_shaderresult`
-
+Has handle pointers for vertex and pixel shaders, and an array of mapping effect
+params to shader params. So we add `program_results`, which is an array of `pass_shaderresult`, to also do the mapping of effect results to shader results.
 
 # effect-parser
 
