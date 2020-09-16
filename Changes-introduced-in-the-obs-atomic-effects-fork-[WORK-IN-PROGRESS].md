@@ -5,14 +5,76 @@
 - D3D11: change from `ps_4_0` to `ps_5_0` shader model to support UAV variables
 - OpenGL: change `#version 330` to `#version 460` to support atomic counters
 
-# Effect
-Effects provide a cross platform wrappers for GLSL and HLSL shaders.
+# effect
 
-Here the goal was to introduce layout syntax from GLSL to permit atomic_uint use by GLSL
+Effects provide a cross platform wrappers for GLSL and HLSL shader use. 
+There are abstraction for effect parameters that are connected with actual 
+shader parameters. We try to mirror these pathways as we introduce 
+new pathways to interfacing with program and shader __results__.
+
+## gs_effect [new members]
+This struct provides a high level interface for interfacing with effect parameters.
+It has an array of parameter data structures, so we also add an array of `gs_effect_result`.
+
+## gs_effect_result [new struct]
+High level interface for interacting with a result.
+
+Members are:
+- `name` result name
+- `type` variable type; currently only `GS_SHADER_PARAM_ATOMIC_UINT` is supported
+- `cur_val` value that was last retrieved from result
+
+## pass_shaderresult [new struct]
+Serves as mapping of high level result interface `gs_effect_result` to lower
+level shader result interface handle `gs_sresult_t`.
+
+## gs_effect_pass [added members]
+Has handle pointers for vertex and pixel shaders, and structures for 
+`program_results` is an array of `pass_shaderresult`
+
+
+# effect-parser
+
+Effect parser has to convert effect code into data structures that are then
+used to generate GLSL or HSLS code
+
+Here the goal was to introduce `atomic_uint` type, and allow layout qualifiers.
+
+:construction: TODO: allow use of `atomic_uint` without layout qualifiers.
+
+  - ep_param
+  	- is_result, layout_binding, layout_offset
+  - ep_parse_param()
+  	- is_result, layout_binding, layout_offset
+  - ep_param_init()
+  	- is_result, layout_binding, layout_offset
+  - ep_parse_other()
+  	- is_result, layout_binding, layout_offset
+  	- calls ep_parse_layout() if token is a layout
+  	- set is_result to true when token is atomic_uint
+  	- calls ep_parse_param
+  - ep_write_param
+  	- add array of strings used_results
+  	- builds layout_str for atomic_uint params
+  	    - TODO: can be done without snprintf?
+  	- if param->is_result -> add to used_results array of strings
+  - ep_write_func_param_deps, ep_write_func_func_deps, ep_write_func, ep_makeshaderstring
+  	- add array of strings used_results
+  	- used_results gets passed down to ep_write_param
+  - ep_compile_result
+  	- finds corresponding param in params, builds gs_effect_result that holds the same name
+  - ep_compilepass_shaderresults
+  	- input: effect_parser, used_results array
+  	- builds mapping of shader result to effect results in pass_results array
+  - ep_compile_pass_shader
+  	- add used_results
+  	- pass_results initialized to pass->program_results.da
+  	- add a call to ep_compilepass_shaderresults, used_results and pass_results passed in
+
 
 # libobs-d3d11
 
-d3d11-shaderprocessor: 
+d3d11-shaderprocessor:
 - ShaderProcessor::ReplaceLayout
     - uses binding; does NOT use offset
 - introduced UAV buffer and mapping system (uses binding)
@@ -38,7 +100,7 @@ d3d11-subsystem
 - device_draw
 	- downloads results after draw
     - TODO: does it need try/catch when downloading results?
-	
+
 gl-shader
 - gl_add_param:
     - takes as input shader_var*
@@ -77,9 +139,9 @@ gl-shaderparser
     - change #version 330 to #version 460 to support atomic counters
 	- TODO: evaluate alternative
 	  dstr_copy(&glsp->gl_string,
-                "#extension GL_ARB_shader_atomic_counters : enable\n\n");	
+                "#extension GL_ARB_shader_atomic_counters : enable\n\n");
 	  but this is creates compile bugs for shaders that don't need atomic uint
-	  
+
 gl-subsystem
 - gs_shader_param:
     - buffer_id
@@ -93,45 +155,8 @@ gl-subsystem
 	 - also has an array of program_results
 - gs_program
 
-effect-parser
-- ep_param
-	- is_result, layout_binding, layout_offset
-- ep_parse_param()
-	- is_result, layout_binding, layout_offset
-- ep_param_init()
-	- is_result, layout_binding, layout_offset
-- ep_parse_other()
-	- is_result, layout_binding, layout_offset
-	- calls ep_parse_layout() if token is a layout
-	- set is_result to true when token is atomic_uint
-	- calls ep_parse_param
-- ep_write_param
-	- add array of strings used_results
-	- builds layout_str for atomic_uint params
-	    - TODO: can be done without snprintf?
-	- if param->is_result -> add to used_results array of strings
-- ep_write_func_param_deps, ep_write_func_func_deps, ep_write_func, ep_makeshaderstring
-	- add array of strings used_results 
-	- used_results gets passed down to ep_write_param
-- ep_compile_result
-	- finds corresponding param in params, builds gs_effect_result that holds the same name
-- ep_compilepass_shaderresults
-	- input: effect_parser, used_results array
-	- builds mapping of shader result to effect results in pass_results array
-- ep_compile_pass_shader
-	- add used_results
-	- pass_results initialized to pass->program_results.da
-	- add a call to ep_compilepass_shaderresults, used_results and pass_results passed in
 
-effect
-- gs_effect_result
-	- name, type, cur_val
-- pass_shaderresult
-	- mapping of gs_effect_result to gs_sresult_t
-- gs_effect_pass
-	- stores program_results = array of pass_shaderresult
-- gs_effect
-	- stores results = array of gs_effect_result
+
 
 - download_results
 	- input: results = gs_effect_result-to-gs_sresult_t mapping
@@ -147,11 +172,11 @@ effect
 - gs_effect_get_atomic_uint_result
 	- input: result is gs_erestult_t*
 	- fetch and return value from the eresult
-- effect_pass_free	
+- effect_pass_free
 	- also frees the program_results array
 - effect_free
 	- also frees the results array
-	
+
 graphics_import, graphics-internal.h, graphics
 - gs_sresult_t *(*gs_shader_get_result_by_name)(gs_shader_t *program, const char *name);
 - void (*gs_shader_set_atomic_uint)(gs_sparam_t *param, unsigned int val);
@@ -182,7 +207,7 @@ shader-parser
 	- these are passed down to sp_parse_param
 	- calls sp_parse_layout when token is "layout"
 	- set is_result to true when type is "atomic_uint"
-	
+
 obs-display
 - resizing of display causes an error when gs_resize is called and UAV is involved, so...
 - obs_display_init
