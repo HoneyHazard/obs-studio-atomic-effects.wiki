@@ -17,14 +17,12 @@
   - Concept of **offset** makes little sense, if any, for how UAVs is implemented by D3D11.
   - Offsets are not likely to offer foreseeable tangible benefits to anybody seeking to expand the **results** system we have introduced.
 - :construction: **TODO**: The ability to manually specify the **layout binding** also offers questionable benefit. Currently, this is required by the OpenGL's `layout(...)` syntax. However, the effect developer already specifies the size
-of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code.
+of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code. This will make the atomic counters use much more friendlier to effect developers, since the `layout(...)` syntax will not be required at all.
 
 # Effects
 
-**Effects** provide a cross platform wrappers for GLSL and HLSL shader use.
-There are abstraction for effect parameters that are connected with actual
-shader parameters. We try to mirror these pathways as we introduce
-new pathways to interfacing with program and shader **results**.
+**Effects** provide a cross platform wrappers for GLSL and HLSL shader use. In OBS effect system you specify both vertex and pixel shader behavior in the same effect file. The data structures built for each effect will be used to dynamically generate actual shader code, and will provide mapping of high-level handles for effect variables to low-level handles of actual shader variables.
+We mirror existing abstractions for effect parameters and their pathways to actual shader machinery, as we introduce new abtractions and new pathways for interfacing with program and shader **results**.
 
 ### gs_effect [new members]
 This struct provides a high level interface for interfacing with effect parameters.
@@ -41,30 +39,32 @@ Members are:
 ### pass_shaderresult [new struct]
 Serves as mapping of high level result interface `gs_effect_result` to lower-level shader result interface handle `gs_sresult_t`. Analogous to `pass_shaderparam`.
 
-## gs_effect_pass [added members]
+### gs_effect_pass [added members]
 Has handle pointers for vertex and pixel shaders, and an array for mapping effect
-params to shader params. So we add `program_results`, which is an array of `pass_shaderresult`, to also do the mapping of effect results to shader results.
+params to shader params. So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_shaderresult), to also do the mapping of effect results to shader results.
 
 # effect-parser
 
 Effect parser has to convert effect code into data structures that are then
-used to generate GLSL or HSLS code.
+used to generate GLSL or HSLS code. Input effect string is tokenized by whitespace, and is then processed, token by token, to build data structures representing individual behavior units of the effect. These are then used to generate graphics-system-specific shader code,
 
 Here the goal was to introduce `atomic_uint` type, and allow layout qualifiers.
 
-:construction: TODO: allow use of `atomic_uint` without layout qualifiers.
+:construction: **TODO**: allow use of `atomic_uint` without layout qualifiers.
 
-## ep_param [new members]
-This data structure maintains information about **parameters** as they are being parsed. Since some **parameters** are now also **results**, we need to add information fields for those results:
-- `is_result` gets set to true for any **parameter** that is also **result**.
-- `layout_binding` binding index
-- `layout_offset`
+### ep_param [new members]
+This data structure maintains information about individual **parameters** as they are being parsed from the effect code. Since some **parameters** are now also **atomic counter results**, we add information fields to be used with those results:
+- `is_result` gets set to `true` for any **parameter** that is also **result**. This will result in `gs_effect_result` being instantiated for every param marked with this flag.
+- `layout_binding` binding index into special memory used by atomic counters
+- `layout_offset` binding offset for the index. :construction: **TODO** drop this?
 
+### ep_parse_layout(...) [new function]
+When tokens are signaling beginning of a `layout(...)` block, this function is called to parse the layout syntax to obtain the **layout binding** and **layout offset**. Presently, the **offset** is optional but the **binding** has to specified.
 
-
-
-  - ep_parse_param()
+### ep_parse_param(...) [modified function]
   	- is_result, layout_binding, layout_offset
+
+
   - ep_param_init()
   	- is_result, layout_binding, layout_offset
   - ep_parse_other()
