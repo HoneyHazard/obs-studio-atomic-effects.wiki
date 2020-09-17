@@ -41,7 +41,7 @@ Serves as mapping of high level result interface `gs_effect_result` to lower-lev
 
 ### gs_effect_pass [added members]
 Has handle pointers for vertex and pixel shaders, and an array for mapping effect
-params to shader params. So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_shaderresult), to also do the mapping of effect results to shader results.
+params to shader params. So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_shaderresult-new-struct), to also do the mapping of effect results to shader results.
 
 # effect-parser
 
