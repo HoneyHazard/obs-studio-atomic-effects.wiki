@@ -1,47 +1,68 @@
 # General technology changes in the obs-atomic-effects fork of OBS
+
 - Introduce results; they are tied to respective params
 - Results are passed in a lot like other params BEFORE draw; they are also fetched back as results AFTER draw
-- only one type of result is supported, which is `atomic_uint32`. This type enables atomic increments of a counter, which allows us to use the Pixel Match Switcher plugin
+- Only one type of result is supported, which is `atomic_uint32`. This type enables atomic increments of a counter, which allowed us to build the [Pixel Match Switcher ](https://github.com/HoneyHazard/PixelMatchSwitcher) plugin.
 - D3D11: change from `ps_4_0` to `ps_5_0` shader model to support UAV variables
+    - :construction: **TODO**: should we do the same for D3D11 vertex shaders?
 - OpenGL: change `#version 330` to `#version 460` to support atomic counters
+
+# Introducing the atomic counter results
+
+- Atomic counters require [special treatment by D3D11](https://docs.microsoft.com/en-us/windows/win32/direct3d12/uav-counters) and [special treatment by OpenGL](https://www.khronos.org/opengl/wiki/Atomic_Counter). They need to reside in specially configured blocks of graphics memory and require highly specialized API to be initialized and used.
+- We have selected `atomic_uint` keyword to represent atomic counters being introduced into the OBS effect system. This keyword is also how the counters are represented in GLSL.
+- We associate each result with a **layout binding**, that roughly corresponds to a 4-byte-chunk index into these special blocks of memory for either graphics system. Layout binding is presently specified using `layout(...)` syntax [borrowed from OpenGL](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)).
+- :construction: **TODO**: Each **result**, presently, also has an associated **layout offset**, which, in case of OpenGL, allows a unique binding index to be shared by several variables with differing offsets. This flexibility is presently not utilized, as our utilizations of OpenGL and D3D both require a unique **binding** for each variable for things to work and completely ignore the **offset**. Therefore, it may be wise to drop capturing of this offset information during parsing, and stop propagating it through all the layers shader generation, activation and use
+  - Manually controlling the offset gives no tangible benefits for our use of atomic counters.
+  - Concept of **offset** makes little sense, if any, for how UAVs is implemented by D3D11.
+  - Offsets are not likely to offer foreseeable tangible benefits to anybody seeking to expand the **results** system we have introduced.
+- :construction: **TODO**: The ability to manually specify the **layout binding** also offers questionable benefit. Currently, this is required by the OpenGL's `layout(...)` syntax. However, the effect developer already specifies the size
+of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code.
 
 # Effects
 
-Effects provide a cross platform wrappers for GLSL and HLSL shader use.
+**Effects** provide a cross platform wrappers for GLSL and HLSL shader use.
 There are abstraction for effect parameters that are connected with actual
 shader parameters. We try to mirror these pathways as we introduce
-new pathways to interfacing with program and shader __results__.
+new pathways to interfacing with program and shader **results**.
 
-## gs_effect [new members]
+### gs_effect [new members]
 This struct provides a high level interface for interfacing with effect parameters.
 It has an array of parameter data structures, so we also add an array of `gs_effect_result`.
 
-## gs_effect_result [new struct]
-High level interface for interfacing with a result.
+### gs_effect_result [new struct]
+High level interface for interfacing with a result. Analogous to `gs_effect_param`.
 
 Members are:
 - `name` result name
 - `type` variable type; currently only `GS_SHADER_PARAM_ATOMIC_UINT` is supported
 - `cur_val` value that was last retrieved from result
 
-## pass_shaderresult [new struct]
+### pass_shaderresult [new struct]
 Serves as mapping of high level result interface `gs_effect_result` to lower-level shader result interface handle `gs_sresult_t`. Analogous to `pass_shaderparam`.
 
 ## gs_effect_pass [added members]
-Has handle pointers for vertex and pixel shaders, and an array of mapping effect
+Has handle pointers for vertex and pixel shaders, and an array for mapping effect
 params to shader params. So we add `program_results`, which is an array of `pass_shaderresult`, to also do the mapping of effect results to shader results.
 
 # effect-parser
 
 Effect parser has to convert effect code into data structures that are then
-used to generate GLSL or HSLS code
+used to generate GLSL or HSLS code.
 
 Here the goal was to introduce `atomic_uint` type, and allow layout qualifiers.
 
 :construction: TODO: allow use of `atomic_uint` without layout qualifiers.
 
-  - ep_param
-  	- is_result, layout_binding, layout_offset
+## ep_param [new members]
+This data structure maintains information about **parameters** as they are being parsed. Since some **parameters** are now also **results**, we need to add information fields for those results:
+- `is_result` gets set to true for any **parameter** that is also **result**.
+- `layout_binding` binding index
+- `layout_offset`
+
+
+
+
   - ep_parse_param()
   	- is_result, layout_binding, layout_offset
   - ep_param_init()
