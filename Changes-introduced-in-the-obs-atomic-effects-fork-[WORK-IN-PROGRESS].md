@@ -1,8 +1,8 @@
 # General technology changes in the obs-atomic-effects fork of OBS
 
 - Introduce results; they are tied to respective params
-- Results are passed in a lot like other params BEFORE draw; they are also fetched back as results AFTER draw
-- Only one type of result is supported, which is `atomic_uint32`. This type enables atomic increments of a counter, which allowed us to build the [Pixel Match Switcher ](https://github.com/HoneyHazard/PixelMatchSwitcher) plugin.
+- Results are passed in a lot like other params **before** draw; they are also fetched back as results **after** draw
+- Only one type of result is supported, which is `atomic_uint`. This type enables atomic increments of a counter, which allowed us to build the [Pixel Match Switcher ](https://github.com/HoneyHazard/PixelMatchSwitcher) plugin.
 - D3D11: change from `ps_4_0` to `ps_5_0` shader model to support UAV variables
     - :construction: **TODO**: should we do the same for D3D11 vertex shaders?
 - OpenGL: change `#version 330` to `#version 460` to support atomic counters
@@ -13,29 +13,31 @@
     - [Effect data structures](#Effect-data-structures)
     - [Parsing the effect code](#Parsing-the-effect-code)
     - [Writing intermediate shaders](#Writing-intermediate-shaders)
-
+    - [Interacting with the effects](#Interacting-with-the-effects)
+3. [Parsing the intermediate shaders](#Parsing-the-intermediate-shaders)
+4. [Graphics](#Graphics)
 
 # Introducing the atomic counter results
 
 - Atomic counters require [special treatment by D3D11](https://docs.microsoft.com/en-us/windows/win32/direct3d12/uav-counters) and [special treatment by OpenGL](https://www.khronos.org/opengl/wiki/Atomic_Counter). They need to reside in specially configured blocks of graphics memory and require highly specialized API to be initialized and used.
 - We have selected `atomic_uint` keyword to represent atomic counters being introduced into the OBS effect system. This keyword is also how the counters are represented in GLSL.
 - We associate each result with a **layout binding**, that roughly corresponds to a 4-byte-chunk index into these special blocks of memory for either graphics system. Layout binding is presently specified using `layout(...)` syntax [borrowed from OpenGL](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)).
-- :construction: **TODO**: Each **result**, presently, also has an associated **layout offset**, which, in case of OpenGL, allows a unique binding index to be shared by several variables with differing offsets. This flexibility is presently not utilized, as our utilizations of OpenGL and D3D both require a unique **binding** for each variable for things to work and completely ignore the **offset**. Therefore, it may be wise to drop capturing of this offset information during parsing, and stop propagating it through all the layers of shader generation, activation and use
+- :construction: **TODO**: Each **result**, presently, also has an associated **layout offset**, which, in case of OpenGL, allows a unique binding index to be shared by several variables with differing offsets. This flexibility is presently not utilized, as our utilizations of OpenGL and D3D both require a unique **binding** for each variable for things to work and completely ignore the **offset**. Therefore, it may be wise to drop capturing of this offset information during parsing, and stop propagating it through all the layers shader generation, activation and use
   - Manually controlling the offset gives no tangible benefits for our use of atomic counters.
   - Concept of **offset** makes little sense, if any, for how UAVs is implemented by D3D11.
   - Offsets are not likely to offer foreseeable tangible benefits to anybody seeking to expand the **results** system we have introduced.
 - :construction: **TODO**: The ability to manually specify the **layout binding** also offers questionable benefit. Currently, this is required by the OpenGL's `layout(...)` syntax. However, the effect developer already specifies the size
-of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code. This will make the atomic counters use much more friendlier to effect developers, since the `layout(...)` syntax will not be required at all.
+of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code. This will make the atomic counters use much more friendlier to effect developers, since the `layout(...)` syntax will not be required at all. Note that the `layout(...)` block will still be required to be present in the final GLSL code if OpenGL system is used.
 
 # Effects
 
 **Effects** provide a cross platform wrappers for GLSL and HLSL shader use. In [OBS effect system](https://obsproject.com/docs/reference-libobs-graphics-effects.html) you specify both vertex and pixel shader behavior in the same effect file.
 
 Roughly speaking, the effect initialization is as follows:
-1) Effect file is [parsed](#Parsing-the-effect-code) by the `effect-parser` module, generating data structures for all building blocks of the shaders it needs generate.
-2) These building blocks are then used to [write strings](#Writing-intermediate-shaders) that represent intermediate versions of the vertex and pixel shaders for the effect.
-3) The intermediate versions of shaders are then parsed by [`shader-parser`](#shader-parser) module to generate data structures representing the shader functionality
-4) Finally, the data structures generated by the **shader-parser** are passed to down to either [`gl-shaderparser`](#gl-shaderparser) or [`d3d11-shaderprocessor`](#d3d11-shaderprocessor) modules to generate actual shaders that will do the effect's work.
+1. Effect file is [parsed](#Parsing-the-effect-code) by the `effect-parser` module, generating data structures for all building blocks of the shaders it needs generate.
+2. These building blocks are then used to [write strings](#Writing-intermediate-shaders) that represent intermediate versions of the vertex and pixel shaders for the effect.
+3. The intermediate versions of shaders are then parsed by [`shader-parser`](#shader-parser) module to generate data structures representing the shader functionality
+4. Finally, the data structures generated by the **shader-parser** are passed to down to either [`gl-shaderparser`](#gl-shaderparser) or [`d3d11-shaderprocessor`](#d3d11-shaderprocessor) modules to write actual shaders that will do the effect's work.
 
 ## Effect data structures
 
@@ -43,16 +45,16 @@ The data structures built for each effect are used to dynamically generate inter
 
 ### gs_effect [new members]
 This struct provides a high level interface for interfacing with effect parameters.
-It has an array of parameter data structures, so we also add an array of `gs_effect_result`.
+It has an array of parameter data structures called `params`. So we also add a new member `results`, which is an array of  [`gs_effect_result`](#gs_effect_result-new-struct).
 
 ### gs_effect_result [new struct]
-High level interface for interfacing with a result. Analogous to `gs_effect_param`. Members are:
+High level interface for working with a result. Analogous to `gs_effect_param`. Members are:
 - `name` result name
 - `type` variable type; currently only `GS_SHADER_PARAM_ATOMIC_UINT` is supported
 - `cur_val` value that was last retrieved from result
 
 ### pass_shaderresult [new struct]
-Serves as mapping of higher level **effect result** interface [`gs_effect_result`](#gs_effect_result-new-struct) to lower-level **shader result** interface handle `gs_sresult_t`. Analogous to `pass_shaderparam`.
+Serves as mapping of higher level **effect result** interface [`gs_effect_result`](#gs_effect_result-new-struct) to a lower-level **shader result** interface handle [`gs_sresult_t`](#gs_sresult_t-new-typedef). Analogous to `pass_shaderparam`.
 
 ### gs_effect_pass [added members]
 Has handle pointers for vertex and pixel shaders, and an array for mapping **effect params** to **shader params**. These are used later to make passing in of parameter values possible.
@@ -92,7 +94,7 @@ This function is for parsing anything in the effect code that is **not** whitesp
 - call to [`ep_parse_param(...)`](#ep_parse_param-modified-function) also passes `is_result`, `layout_binding`, and `layout_offset` variables to the function
 
 ## Writing intermediate shaders
-After the effect code is parsed into data structures, these data structures are used to generate intermediate shader code for vertex and pixel shaders. The modifications here allow declarations for atomic counters to be properly regenerated, and connections between "effect results" and "shader results" are built to be used during regular operation.
+After the effect code is parsed into data structures, these data structures are used to generate intermediate shader code for vertex and pixel shaders. The modifications here allow declarations for atomic counters to be properly regenerated
 
 ### ep_write_param(...) [modified function]
 This function is for generating **param** declarations in the intermediate shader code. We teach it to also write the `layout (...)` block for atomic counter variables, and append a **param** name that is also a **result** to the list of results.
@@ -113,9 +115,9 @@ They are all modified so that `used_results`, an array of strings representing n
 This function is responsible for building mapping between higher level handles of **effect results** and lower level handles of **shader results**. It is analogous to `ep_compile_pass_shaderparams(...)`.
 
 For every **result name** in the input array of strings `used_results`:
-- Fetches a pointer/handle of type [`gs_effect_result`](#gs_effect_result-new-struct) from the `effect_parser` input pointer that corresponds to the **result name**.
-- Finds a pointer/handle of type `gs_sresult_t` from `gs_shader_t` input pointer that correspots to the **result name**.
-- The mapped pair of handles, represented by [`pass_shaderresult`](#pass_shaderresult-new-struct), is appended to `pass_results`, that is passed in by pointer.
+- Fetches a pointer to [`gs_effect_result`](#gs_effect_result-new-struct) from the `effect_parser` that corresponds to the **result name**.
+- Finds a pointer/handle of type [`gs_sresult_t`](#gs_sresult_t-new-typedef) from `gs_shader_t` that correspots to the **result name**.
+- The mapped pair of handles, represented by [`pass_shaderresult`](#pass_shaderresult-new-struct), is appended to the `pass_results` array, which is passed in by pointer.
 
 ### ep_compile_pass_shader [modified function]
 This function invokes generation of shader strings for either vertex or pixel shader. While doing so, it also generates mapping of **effect parameters** to **shader parameters**, which is used later to make setting of **params** possible.
@@ -125,6 +127,130 @@ We need to integrate results into the generation of intermediate shader code. We
 - Add variable `used_results`, which is an array of strings representing names of results used in the shader. `used_results` is updated during the calls to [`ep_makeshaderstring(...)`](#ep_write_func_param_deps-ep_write_func_func_deps-ep_write_func-ep_makeshaderstring-modified-functions). Analogous to `used_params`.
 - Obtain a pointer variable `pass_results` of type [`pass_shaderresult`](#pass_shaderresult-new-struct). It is pointing to the data member `program_results` of `ep_pass` pointer, and will be modified in-place to retain the **results** mapping in `ep_pass` data structure (similar to `vertshader_params` and `pixelshader_params` members of `ep_pass`).
 - Add a call to [`ep_compilepass_shaderresults(...)`](#ep_compilepass_shaderresults-new-function). `used_results` and `pass_results` variables are passed in. `pass_results` will be updated. Analogous to how `ep_compile_pass_shaderparams(...)` is called.
+
+# Interacting with the effects
+In a typical scenario the effect user obtains handles to an effect's **parameters**, and uses those handles to pass the parameters to the effect, so the values can be passed down to the lower level layers and eventually end up in the actual shader machinery.
+
+We have to expand the usage to allow use of the **results**. Similarly to **params**, the user will be able to lookup **result** handles by name. The user will then be able to retrieve result values from the result handles.
+
+The **result** variables are also connected to **param** variables of the same name. `atomic_uint` will require a new type of param that is **not** `int`, and also requires some special care when using it as a parameter.
+
+### gs_effect_get_result_by_name(...) [new function]
+Obtains a `gs_eresult_t` pointer by name. This handle can then be used by [`gs_effect_get_atomic_uint_result(...)`](#gs_effect_get_atomic_uint_result-new-function) to obtain an effect result. Analogous to [`gs_effect_get_param_by_name(...)`](https://obsproject.com/docs/reference-libobs-graphics-effects.html#c.gs_effect_get_param_by_name).
+
+### gs_effect_set_atomic_uint(...) [new function]
+This allows you pass a value to an unsigned integer atomic counter in the shader like you would set any other **param**. Nothing new here except the new parameter type that will be used with the `atomic_uint` variable in the effect code. All lower-level details are in other functions. Analogous to [`gs_effect_set_int(...)`](https://obsproject.com/docs/reference-libobs-graphics-effects.html#c.gs_effect_set_int).
+
+### gs_effect_get_atomic_uint_result(...) [new function]
+Given a `gs_eresult_t` pointer/handle, retrieves the value of the `atomic_uint` result after drawing with the effect has finished.
+
+Again, no super low-level stuff here; just some memory copies. Very similar to `gs_effect_set_xyz(...)` functions (where *xyz* is a data type) except we **get** instead of **set** since the results are coming back after the draw, instead of being passed in before the draw.
+
+### effect_setval_inline(...) [modified function]
+This is a wrapper for updating effect **parameters** with new values. In addition to some error-checkingm, the functions prevents updating `uniform` data in the shaders when the values given are no different from the current value. (so, no update should be necessary)
+
+We customize the behavior to **always** force updates anytime the parameter type is `GS_SHADER_PARAM_ATOMIC_UINT`. Our atomic counters are both a **param** and a **result**, and are treated a little different from other `uniform`s by the graphics systems. So, we must ensure the value is always passed in to the shaders before every draw, even if we keep sending the same value.
+
+### effect_pass_free(...) [modified function]
+This is a cleanup function for [`gs_effect_pass`](#gs_effect_pass-added-members). We modify it to also cleanup the newly introduced `program_results` array.
+
+### effect_free(...) [modified function]
+This is a cleanup function for [`gs_effect`](#gs_effect-new-members). We modify it to also cleanup the newly introduced `results` array.
+
+# Parsing the intermediate shaders
+Parses the intermediate vertex and pixel shaders generated by the [`effect-parser`](#Parsing-the-effect-code). Data structures are generated to represent the shader behavior. This allows reformatting the intermediate shader into GLSL or HLSL code.
+
+Very similarly to changes done to the effect parsing, we want the intermediate shaders parsing to support the `layout(...)` syntax, extract the **layout binding** and **layout offset** from the block, so the `atomic_uint` use works.
+
+:construction:  **TODO**: all **layout offset** stuff will probably be dropped.
+
+### shader_var [new members]
+This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field, and we add `layout_binding` and `layout_offset` so that the binding information will be extracted and retained for `atomic_uint` variables.
+
+### shader_var_init_param(...) [modified function]
+This function intializes a [`shader_var`](#shader_var-new-members) that was previous allocated, assigning its fields based on function inputs.
+
+We add `is_result`, `layout_binding`, and `layout_offset` as inputs so they are passed down to `shader_var` being initialized.
+
+### sp_parse_layout(...) [new function]
+Very similarly to [`ep_parse_layout(...)`](ep_parse_layout-new-function) parses a `layout(...)` block and extracts **layout binding** and **layout offset** from it, by iterating through shader parser tokens.
+
+### sp_parse_param(...) [modified function]
+Very similarly to [`ep_parse_param(...)`](#ep_parse_param-modified-function) calls [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) to initialize a [`shader_var`](#shader_var-new-members) and do some error-checking.
+
+Likewise, we add `is_result`, `lo_binding` and `lo_offset` as inputs that get passed down to `shader_var_init_param(...)`.
+
+### sp_parse_other(...) [modified function]
+Very similar to [`ep_parse_other(...)``](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. Once again, we add features needed to support the **layout** syntax and **results**:
+- Local variables `is_result`, `lo_binding`, and `lo_offset` are added.
+- `is_result` is set to `true` when a variable of `atomic_uint` type is encountered.
+- We add checking for the `layout` keyword and activation of [`sp_parse_layout(...)`](#sp_parse_layout-new-function) when such a token is present. This will obtain values for `lo_binding` and `lo_offset`.
+- `is_result`, `lo_binding` and `lo_offset` are passed in to call the modified [`sp_parse_param(...)`](#sp_parse_param-modified-function).
+
+# Graphics
+`graphics` is "an API-independent graphics subsystem wrapper". Many declarations are made here that are defined by either D3D11 or OpenGL submodules.
+
+Here we integrate some new functionality needed to work with the **results**.
+
+## New data types
+
+### gs_shader_result [new struct]
+This is actually defined by either D3D11 or OpenGL subsystems. It will contain data that either system will need to interact with an actual shader variable associated with the result.
+However, the `graphics` code will pass this data around using the [`gs_eresult_t`](#gs_eresult_t-new typedef) typedef wrapper.
+
+See OpenGL's and D3D11 implementations of `gs_shader_result`.
+
+### gs_eresult_t [new typedef]
+This is a typedef for [`gs_effect_result`](#gs_effect_result-new-struct) so a pointer handle to an **effect result** can be used by modules that don't need knowledge of the graphics internals. Analogous to `gs_eparam_t`.
+
+### gs_sresult_t [new typedef]
+This is a typedef for [`gs_shader_result`](#gs_shader_result-new-struct) so a pointer handle to a **shader result** can be used by modules that don't need knowledge of the shader internals. Analogous to `gs_sresult_t`.
+
+### gs_shader_param_type [extended enum]
+This enum for shader **param** types is extended to include `GS_SHADER_PARAM_ATOMIC_UINT`.
+
+## New function signatures
+The following new function signatures will be declared so they can be defined by either OpenGL or D3D11 subsystems. This will allow effect abstractions to interact with the actual shader machinery of either subsystem.
+
+### gs_shader_get_result_by_name(...) [new function signature]
+```C++
+gs_sresult_t *(*gs_shader_get_result_by_name)(gs_shader_t *program, const char *name);
+```
+Fetches a pointer/handle [`gs_sresult_t`](#gs_sresult_t-new-typedef) by name from a shader program.
+
+Analogous to `gs_shader_get_param_by_name(...)`.
+
+### gs_shader_set_atomic_uint(...) [new function signature]
+```C++
+void (*gs_shader_set_atomic_uint)(gs_sparam_t *param, unsigned int val);
+```
+Passes an unsigned integer value to the atomic counter variable in the shader represented by the [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer/handle.
+
+Very similar to the existing `gs_shader_set_xyz(...)` function declarations, where *xyz* is a data type.
+
+### gs_shader_get_result(...) [new function signature]
+```C++
+void (*gs_shader_get_result)(gs_sresult_t *result, struct darray *dst);
+```
+Copies new result data from the shader into the `dst`, provided a [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer/handle.
+
+Somewhat analogous to `gs_shader_set_val(...)`.
+
+### gs_shader_get_atomic_uint(...) [new function signature]
+```C++
+unsigned int (*gs_shader_get_atomic_uint)(gs_sparam_t *param);
+```
+Returns the latest unsigned integer value of the atomic counter associated with the given [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer/handle.
+
+Analogous to `gs_shader_set_xyz(...)` functions where *xyz* is a data type.
+
+
+- download_results
+	- input: results = gs_effect_result-to-gs_sresult_t mapping
+	- uses eresult-to-sresult mapping to fetch result data
+- gs_technique_end_pass
+	- add call to download_results
+
 
 # libobs-d3d11
 
@@ -209,60 +335,7 @@ gl-subsystem
 	 - also has an array of program_results
 - gs_program
 
-
-
-# More effects?
-- download_results
-	- input: results = gs_effect_result-to-gs_sresult_t mapping
-	- uses eresult-to-sresult mapping to fetch result data
-- gs_technique_end_pass
-	- add call to download_results
-- gs_effect_get_result_by_name
-	- looks up gs_effect_result* by name
-- effect_setval_inline
-	- param value always updated for GS_SHADER_PARAM_ATOMIC_UINT
-- gs_effect_set_atomic_uint
-	- similar to others; just sets data
-- gs_effect_get_atomic_uint_result
-	- input: result is gs_erestult_t*
-	- fetch and return value from the eresult
-- effect_pass_free
-	- also frees the program_results array
-- effect_free
-	- also frees the results array
-
-graphics_import, graphics-internal.h, graphics
-- gs_sresult_t *(*gs_shader_get_result_by_name)(gs_shader_t *program, const char *name);
-- void (*gs_shader_set_atomic_uint)(gs_sparam_t *param, unsigned int val);
-- void (*gs_shader_get_result)(gs_sresult_t *result, struct darray *dst);
-- unsigned int (*gs_shader_get_atomic_uint)(gs_sparam_t *param);
-
-graphics
-- gs_sresult_t -> gs_shader_result, gs_eresult_t -> gs_effect_result
-- GS_SHADER_PARAM_ATOMIC_UINT added to gs_shader_param_type
-- gs_effect_get_result_by_idx
-- gs_effect_get_result_by_name
-- void gs_effect_set_atomic_uint(gs_eparam_t *param, unsigned int val)
-- unsigned int gs_effect_get_atomic_uint_result(gs_eresult_t *result);
-
-shader-parser
-- shader_var
-	- add members: is_result, layout_binding, layout_offset
-- shader_var_init_param
-	- add params: is_result, layout_binding, layout_offset; set to members
-- sp_parse_layout
-	- input: shader_parsers*
-	- output: unsigned int* binding and unsigned int* offset
-- sp_parse_param
-	- add inputs: is_result, lo_binding, lo_offset
-	- pass those down to shader_var_init_param
-- sp_parse_other
-	- add vars: is_result, lo_binding, lo_offset
-	- these are passed down to sp_parse_param
-	- calls sp_parse_layout when token is "layout"
-	- set is_result to true when type is "atomic_uint"
-
-obs-display
+# obs-display
 - resizing of display causes an error when gs_resize is called and UAV is involved, so...
 - obs_display_init
 	- store a copy of gs_init_data in init_data member
