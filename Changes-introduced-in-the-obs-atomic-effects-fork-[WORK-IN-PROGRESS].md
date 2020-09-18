@@ -128,12 +128,12 @@ They are all modified so that `used_results`, an array of strings representing n
 ### ep_compilepass_shaderresults(...) [new function]
 This function is responsible for building mapping between higher level handles of **effect results** and lower level handles of **shader results**.
 
-Analogous to `ep_compile_pass_shaderparams(...)`.
-
 For every **result name** in the input array of strings `used_results`:
 - Fetches a pointer to [`gs_effect_result`](#gs_effect_result-new-struct) from the `effect_parser` that corresponds to the **result name**.
 - Finds a pointer/handle of type [`gs_sresult_t`](#gs_sresult_t-new-typedef) from `gs_shader_t` that correspots to the **result name**.
 - The mapped pair of handles, represented by [`pass_shaderresult`](#pass_shaderresult-new-struct), is appended to the `pass_results` array, which is passed in by pointer.
+
+Analogous to `ep_compile_pass_shaderparams(...)`.
 
 ### ep_compile_pass_shader [modified function]
 This function invokes generation of shader strings for either vertex or pixel shader. While doing so, it also generates mapping of **effect parameters** to **shader parameters**, which is used later to make setting of **params** possible.
