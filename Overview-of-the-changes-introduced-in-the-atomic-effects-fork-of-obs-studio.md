@@ -214,7 +214,7 @@ Very similarly to [`ep_parse_param(...)`](#ep_parse_param-modified-function) cal
 Likewise, we add `is_result`, `lo_binding` and `lo_offset` as inputs that get passed down to `shader_var_init_param(...)`.
 
 ### sp_parse_other(...) [modified function]
-Very similar to [`ep_parse_other(...)``](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. Once again, we add features needed to support the **layout** syntax and **results**:
+Very similar to [`ep_parse_other(...)](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. Once again, we add features needed to support the **layout** syntax and **results**:
 - Local variables `is_result`, `lo_binding`, and `lo_offset` are added.
 - `is_result` is set to `true` when a variable of `atomic_uint` type is encountered.
 - We add checking for the `layout` keyword and activation of [`sp_parse_layout(...)`](#sp_parse_layout-new-function) when such a token is present. This will obtain values for `lo_binding` and `lo_offset`.
