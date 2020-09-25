@@ -334,7 +334,7 @@ Dispatches other lower-level functions for putting together GLSL code.
 
 We change `#version 330` preprocessor declaration to `#version 460` to support atomic counters.
 
-:construction: **TODO** An alternative to bumping the shader version all the way to 460 is activating the `GL_ARB_shader_atomic_counters` extension. Unfortunately, this seems to be breaking effect compilation for some of the effects that **don't** use the atomic counters. This alternative can still be explored but the cause of effect breakage will need to be further investigated, or a system for activating the extension **only** for the effects that need it would have to be introduced.
+:construction: **TODO** An alternative to bumping the shader version all the way to **460** is activating the `GL_ARB_shader_atomic_counters` extension. Unfortunately, this seems to be breaking effect compilation for some of the effects that **don't** use the atomic counters. This alternative can still be explored but the cause of effect breakage will need to be further investigated, or a system for activating the extension **only** for the effects that need it would have to be introduced.
 
 ## gl-shader
 Defines many functions for activating and interacting with a GLSL shader and an OpenGL shader program.
@@ -347,8 +347,8 @@ Instantiates and stores a new result in the `results` array of [`gs_shader`](#gs
 ### gl_add_param(...) [modified function]
 Initializes a [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-opengl-implementation) given a [`shader_var`](#shader_var-new-members) as input. Textures get some special treatment here. Once initialized, new instance of `gs_shader_param` is pushed back to the `params` array of [`gs_shader`](#gs_shader-new-members-in-libobs-opengl-implementation).
 We modify the function as follows:
-- `layout_binding` and `layout_offset` propagate to the new `gs_shader_param` when **param** is of type `GS_SHADER_PARAM_ATOMIC_UINT`.
-- `is_result` field of `shader_var` progagates to the new `gs_shader_param`
+- When **param** is of type `GS_SHADER_PARAM_ATOMIC_UINT` its `layout_binding` gets set to the value of `atomic_counter_index` of [`shader_var`](#shader_var-new-members), and its `layout_offset` is `0`.
+- `is_result` field of `shader_var` propagates to the new `gs_shader_param`.
 - in the event `is_result` is true, [`gl_add_result(...)`](#gl_add_result-new-function) is called to instantiate and store a [`gs_shader_result`](#gs_shader_result-libobs-opengl-implementation).
 
 ### init_atomic_buffer(...) [new function]
@@ -534,4 +534,4 @@ This a constructor for a class that represents an active **pixel shader**, and i
 
 Here, the only modification was changing shader model from `ps_4_0` to `ps_5_0` in order to support UAV buffer.
 
-::construction:: **TODO**: Should `gs_vertex_shader` constructor also be changed to use `vs_5_0` so atomic counters can be supported in vertex shaders? Besides consistency, are there benefits to doing so? Are there benefits to not doing it? Should we change it anyway since we are using higher pixel shader model and it's unlikely one will be supported by the hardware/drivers and not the other?
+::construction:: **TODO**: Should `gs_vertex_shader` constructor also be changed to use `vs_5_0` so atomic counters can be supported in vertex shaders? Besides consistency, are there benefits to doing so? Is there a potential useful application for vertex shaders? Are there benefits to not doing it? Should we change it anyway since we are using higher pixel shader model and it's unlikely one will be supported by the hardware/drivers and not the other?
