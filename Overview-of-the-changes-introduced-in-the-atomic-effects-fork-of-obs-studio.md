@@ -186,7 +186,7 @@ We need an incrementing counter to assign unique, increasing index for each atom
 This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field. We also add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified by either graphics system. Increasing values will be assigned to indices of counters in the order of being parsed in the intermediate shader.
 
 ### shader_parser_init(...) [modified function]
-This initializes members of [`shader_var`](#shader_var-new-members). We modify it also initialize `atomic_counter_index` to `0`.
+This initializes members of [`shader_var`](#shader_var-new-members). We modify it to also initialize `atomic_counter_index` to `0`.
 
 ### shader_var_init_param(...) [modified function]
 This function intializes a [`shader_var`](#shader_var-new-members) that was previous allocated, assigning its fields based on function inputs.
@@ -198,7 +198,7 @@ New params are added to support **results** and **atomic counters** specifically
 ### sp_parse_param(...) [modified function]
 Very similarly to [`ep_parse_param(...)`](#ep_parse_param-modified-function), this calls [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) to initialize a [`shader_var`](#shader_var-new-members) and do some error-checking.
 
-We modify the call to [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) so the flag `is_result` is passed down to it, and also pass the pointer to `atomic_counter_next_index` of [`gs_shader`](#shader_parser-new-members) as the other new argument.
+We modify the call to [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) so the flag `is_result` is passed down to it, and also pass the pointer to `atomic_counter_next_index` of [`gs_shader`](#gs_shader-new-members-in-libobs-opengl-implementation) as the other new argument.
 
 ### sp_parse_other(...) [modified function]
 Very similar to [`ep_parse_other(...)`](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. We add special handling for variables of type `atomic_uint`.
