@@ -30,15 +30,8 @@
 
 - Atomic counters are special variables that allow safe increments (or decrements) of the counter in the parallel shader environment. The [Pixel Match Switcher ](https://github.com/HoneyHazard/PixelMatchSwitcher) plugin for OBS uses this feature of the graphics systems to count matching pixel as image data goes though the plugin's filter. Because the counting is done in the shader it works with great performance on any reasonably modern video card.
 - Atomic counters require [special treatment by D3D11](https://docs.microsoft.com/en-us/windows/win32/direct3d12/uav-counters) and [special treatment by OpenGL](https://www.khronos.org/opengl/wiki/Atomic_Counter). They need to reside in specially configured blocks of graphics memory and require highly specialized API to be initialized and used.
-- We have selected `atomic_uint` keyword to represent atomic counters being introduced into the OBS effect system. This keyword is also how the counters are represented in GLSL.
+- We have selected `atomic_uint` keyword to represent atomic counters being introduced into the OBS effect system. This keyword is also how the counters are represented in GLSL. Like other global variables of the effect, it must be preceded by `uniform`.
 - We have selected `atomic_increment(...)` function, also borrowed from GLSL, to perform an atomic increment on a counter.
-- We associate each result with a **layout binding**, that roughly corresponds to a 4-byte-chunk index into these special blocks of memory for either graphics system. Layout binding is presently specified using `layout(...)` syntax [borrowed from OpenGL](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)).
-- :construction: **TODO**: Each **result**, presently, also has an associated **layout offset**, which, in case of OpenGL, allows a unique binding index to be shared by several variables with differing offsets. This flexibility is presently not utilized, as our utilizations of OpenGL and D3D both require a unique **binding** for each variable for things to work and completely ignore the **offset**. Therefore, it may be wise to drop capturing of this offset information during parsing, and stop propagating it through all the layers shader generation, activation and use
-  - Manually controlling the offset gives no tangible benefits for our use of atomic counters.
-  - Concept of **offset** makes little sense, if any, for how we are using UAVs from D3D11.
-  - Offsets are not likely to offer foreseeable tangible benefits to anybody seeking to expand the **results** system we have introduced.
-- :construction: **TODO**: The ability to manually specify the **layout binding** also offers questionable benefit. Currently, this is required by the OpenGL's `layout(...)` syntax. However, the effect developer already specifies the size
-of each variable using the data type (`atomic_uint`, the only one presently supported, always takes up 4 bytes). And if we, reasonably, drop all support for **layout offset**, then we can automatically assign a **binding** index based on the order in which an atomic counter variable has been declared in the effect code. This will make the atomic counters use much more friendlier to effect developers, since the `layout(...)` syntax will not be required at all. Note that the `layout(...)` block will still be required to be present in the final GLSL code if OpenGL system is used.
 
 # Effects
 
@@ -53,11 +46,10 @@ Roughly speaking, the effect initialization is as follows:
 ## Additions to the effect language
 
 We introduce three new syntax elements to support use of the the atomic counters in the OBS effect language. All three are borrowed from GLSL, which, overall, has simpler syntax for implementing atomic counters.
-- `atomic_uint` is the variable type that will be used for the atomic counters.
-- `layout(binding = x, offset = y)` block precedes the `atomic_uint` declarations to specify a 4-byte chunk index into special memory of either graphics system where the atomic counter variable will reside.
-    - ::construction:: **TODO**: In GLSL the **binding** portion is required and the **offset** is optional. We do not support non-zero offset at all at the moment (and there are no easily foreseeable benefits to doing so). And the binding portion can be automated, as long as we know the size of our variables, which for `atomic_uint` is always 4 bytes. So, if we automate the binding assignment we can make the `layout(...)` block non-required, which will make atomic counters much easier to use by the effect developers.
+- `atomic_uint` is the variable type that will be used for the atomic counters. Like other global variables of the effect, it must be preceded by `uniform` keyword.
+    `uniform atomic_uint myCounter;`
 - `atomicCounterIncrement(...)` statement increments an atomic counter.
-    - ::construction:: **TODO** `atomicCounterDecrement(...)` translates directly into GLSL will and will also work out of the box for it, but we don't translate `atomicCounterDecrement(...)` into HLSL. But it will be super easy to do and we should just do it.
+    `atomicCounterIncrement(myCounter);`
 
 ## Effect data structures
 
@@ -89,41 +81,31 @@ So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_sh
 
 `effect-parser` module has to convert [effect](#Effects) code into data structures that are then used to generate intermediate shader code. Input effect string is tokenized by whitespace, and is then processed, token by token, to build data structures representing individual behavior units of the effect. These are then used to generate intermediate versions of vertex and pixel shaders.
 
-Here the goal was to introduce `atomic_uint` type, and allow layout qualifiers.
-
-:construction: **TODO**: allow use of `atomic_uint` without layout qualifiers.
+Here the goal was to introduce support for results and `atomic_uint` type.
 
 ### ep_param [new members]
-This data structure maintains information about individual **parameters** as they are being parsed from the effect code. Since some **parameters** are now also **atomic counter results**, we add information fields to be used with those results:
-- `is_result` gets set to `true` for any **parameter** that is also **result**. This will result in [`gs_effect_result`](#gs_effect_result-new-struct) being instantiated for every param marked with this flag.
-- `layout_binding` binding index into special memory used by atomic counters
-- `layout_offset` binding offset for the index. :construction: **TODO** drop this?
+This data structure maintains information about individual **parameters** as they are being parsed from the effect code. Since some **parameters** are now also **atomic counter results**, we add a new field to be used with those results:
+- `is_result` gets set to `true` for any **parameter** that is also **result**. This will result in [`gs_effect_result`](#gs_effect_result-new-struct) being instantiated for every **param** marked with this flag.
 
 ### ep_param_init(...) [modified function]
-Assigns fields to [`ep_param`](#ep_param-new-members). Modified to assign the new fields `is_result`, `layout_binding`, and `layout_offset`.
+Assigns fields to [`ep_param`](#ep_param-new-members). Modified to assign the new field `is_result`.
 
 ### ep_parse_param(...) [modified function]
 Calls [`ep_param_init(...)`](#ep_param_init-modified-function) and makes sure no erroneous symbols follow the param declaration.
 
-Our modifications here are limited propagating `is_result`, `layout_binding`, and `layout_offset` inputs variables to `ep_param_init(...)`.
-
-### ep_parse_layout(...) [new function]
-When tokens are signaling beginning of a [`layout(...)`](#Additions-to-the-effect-language) block, this function is called to parse the layout syntax in the effect code to obtain values for **layout binding** and **layout offset**. Presently, the **offset** is optional, defaults to `0` (and is not actually utilized! :construction: **TODO**: toss it?), but the **binding** has to specified just like it has to be in GLSL.
+Our modifications here are limited propagating `is_result`, inputs variables to `ep_param_init(...)`.
 
 ### ep_parse_other(...) [modified function]
-This function is for parsing anything in the effect code that is **not** whitespace, `struct`, `technique`, or `sampler_state`. It has variables for reacting to `property`, `const`, `type`, and activates functions for parsing `functions`s and `param`s. Our modifications are for handling the [`layout(...)`](#Additions-to-the-effect-language) syntax and special handling of the [`atomic_uint`](#Additions-to-the-effect-language) type.
-- `is_result`, `layout_binding`, and `layout_offset` variables are added
-- when a `layout` token is encountered, activates [`ep_parse_layout(...)`](#ep_parse_layout-new-function) to parse the layout and obtain values for `layout_binding` and `layout_offset`.
-- when `atomic_uint` type token is encountered, `is_result` variable is set to `true`.
-- call to [`ep_parse_param(...)`](#ep_parse_param-modified-function) also passes `is_result`, `layout_binding`, and `layout_offset` variables to the function
+This function is for parsing anything in the effect code that is **not** whitespace, `struct`, `technique`, or `sampler_state`. It has variables for reacting to `property`, `const`, `type`, and activates functions for parsing `functions`s and `param`s. Our modifications are for special handling of the [`atomic_uint`](#Additions-to-the-effect-language) results.
+- `is_result` variable is added, and is set to `true` when `atomic_uint` type token is encountered.
+- call to [`ep_parse_param(...)`](#ep_parse_param-modified-function) also passes `is_result` variable to the function
 
 ## Writing intermediate shaders
 After the effect code is parsed into data structures, these data structures are used to generate intermediate shader code for vertex and pixel shaders. The modifications here allow declarations for atomic counters to be properly regenerated
 
 ### ep_write_param(...) [modified function]
-This function is for generating **param** declarations in the intermediate shader code. We teach it to also write the `layout (...)` block for atomic counter variables, and append a **param** name that is also a **result** to the list of results.
+This function is for generating **param** declarations in the intermediate shader code. We teach it to append a **param** name that is also a **result** to the list of results.
 - Receives a pointer `used_results`, which is an array of strings representing names of the **results** used in the effect. If the [`ep_param`](#ep_param-new-members), that is also passed as input, is marked as a **result**, it is appended to `used_results`, which is analogous to the input parameter `used_params` in the same function.
-- For an [`ep_param`](#ep_param-new-members) that is of type `atomic_uint`, a [`layout(...)`](#Additions-to-the-effect-language) block is written that will precede the variable qualifier (which should be `uniform`). The block will **layout binding** and **layout offset** values from the `ep_param`.
 
 ### ep_write_func_param_deps(...), ep_write_func_func_deps(...), ep_write_func(...), ep_makeshaderstring(...) [modified functions]
 These functions call each other and other lower level functions as the intermediate shader is being built from the data structures representing it.
@@ -193,32 +175,35 @@ This is a cleanup function for [`gs_effect`](#gs_effect-new-members). We modify 
 # Parsing the intermediate shaders
 Parses the intermediate vertex and pixel shaders generated by the [`effect-parser`](#Parsing-the-effect-code). Data structures are generated to represent the shader behavior. This allows reformatting the intermediate shader into GLSL or HLSL code.
 
-Very similarly to changes done to the effect parsing, we want the intermediate shaders parsing to support the [`layout(...)`](#Additions-to-the-effect-language) syntax, extract the **layout binding** and **layout offset** from the block, so the [`atomic_uint`](#Additions-to-the-effect-language) use works.
+Our changes here are for supporting **results**, and for assigning a unique index for each **atomic counter** variable, so either graphics system will be ready for its specific handling of the counters.
 
-:construction:  **TODO**: all **layout offset** stuff will probably be dropped.
+### shader_parser [new members]
+This structure holds an instance of a `cf_parser` which is a c-style parser, and has array for **params**, **structs**, **samplers**, and **funcs**.
+
+We need an incrementing counter to assign unique, increasing index for each atomic counter we encounter in the shader code. This struct is a fine place to keep it, so we add `atomic_counter_next_index` field.
 
 ### shader_var [new members]
-This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field, and we add `layout_binding` and `layout_offset` so that the binding information will be extracted and retained for `atomic_uint` variables.
+This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field, and we add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified by either graphics system.
+
+### shader_parser_init(...) [modified function]
+This initializes members of [`shader_var`](#shader_var-new-members). We modify it also initialize `atomic_counter_index` to `0`.
 
 ### shader_var_init_param(...) [modified function]
 This function intializes a [`shader_var`](#shader_var-new-members) that was previous allocated, assigning its fields based on function inputs.
 
-We add `is_result`, `layout_binding`, and `layout_offset` as inputs so they are passed down to `shader_var` being initialized.
-
-### sp_parse_layout(...) [new function]
-Very similarly to [`ep_parse_layout(...)`](ep_parse_layout-new-function) parses a [`layout(...)`](#Additions-to-the-effect-language) block and extracts **layout binding** and **layout offset** from it, by iterating through shader parser tokens.
+New params are added to support **results** and **atomic counters** specifically:
+- `is_result` set to `true` when the variable is also a **result**
+- `atomic_counter_next_index` is an integer that is passed by pointer. Whenever the variable is of type `atomic_uint` this integer is copied to the field of the same name in [`shader_var`](#shader_var-new-members), and then increment so the next counter variable will have a unique, higher index.
 
 ### sp_parse_param(...) [modified function]
-Very similarly to [`ep_parse_param(...)`](#ep_parse_param-modified-function) calls [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) to initialize a [`shader_var`](#shader_var-new-members) and do some error-checking.
+Very similarly to [`ep_parse_param(...)`](#ep_parse_param-modified-function), this calls [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) to initialize a [`shader_var`](#shader_var-new-members) and do some error-checking.
 
-Likewise, we add `is_result`, `lo_binding` and `lo_offset` as inputs that get passed down to `shader_var_init_param(...)`.
+We modify the call to [`shader_var_init_param(...)`](#shader_var_init_param-modified-function) so the flag `is_result` is passed down to it, and also pass the pointer to `atomic_counter_next_index` of [`gs_shader`](#shader_parser-new-members) as the other new argument.
 
 ### sp_parse_other(...) [modified function]
-Very similar to [`ep_parse_other(...)`](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. Once again, we add features needed to support the **layout** syntax and **results**:
-- Local variables `is_result`, `lo_binding`, and `lo_offset` are added.
-- `is_result` is set to `true` when a variable of `atomic_uint` type is encountered.
-- We add checking for the `layout` keyword and activation of [`sp_parse_layout(...)`](#sp_parse_layout-new-function) when such a token is present. This will obtain values for `lo_binding` and `lo_offset`.
-- `is_result`, `lo_binding` and `lo_offset` are passed in to call the modified [`sp_parse_param(...)`](#sp_parse_param-modified-function).
+Very similar to [`ep_parse_other(...)`](#ep_parse_other-modified-function) and is responsible for parsing anything in the intermediate shader code that is not whitespace, `struct` or `sampler_state`. We add special handling for variables of type `atomic_uint`.
+- Local boolean `is_result` is added, and is set to `true` when a variable of `atomic_uint` type is encountered.
+- `is_result` is also passed down to [`sp_parse_param(...)`](#sp_parse_param-modified-function).
 
 # Graphics API
 [`graphics`](https://obsproject.com/docs/reference-libobs-graphics.html) is "an API-independent graphics subsystem wrapper". Many declarations are made here that are defined by either D3D11 or OpenGL submodules.
@@ -301,9 +286,9 @@ Our concept of a **result** implies being linked with a **param** of the same na
 New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
 - `buffer_id` is the ID of the [OpenGL Buffer Object](https://www.khronos.org/opengl/wiki/Buffer_Object) that will be used to interact with the atomic counter. This will be received by calling [`init_atomic_buffer(...)](#init_atomic_buffer-new-function)
-- `layout_binding` in the GL subsystem this represents the index into the indexed target `GL_ATOMIC_COUNTER_BUFFER​`, which is specified by the [`layout(...)`](#Additions-to-the-effect-language) block introduced into the effect language. These blocks are processed while [parsing the intermediate shaders](#Parsing-the-intermediate-shaders).
+- `layout_binding` in the GL subsystem this represents the index into the indexed target `GL_ATOMIC_COUNTER_BUFFER​`.
 - `layout_offset` in the GL subsystem we can have multiple atomic counters share the same **layout binding** but have a different offset.
-    - ::construction:: **TODO**: We are not utilizing this flexibility of the GL system, and there are no foreseeable advantages to doing so. We always assume the **layout offset**s are `0`, so lets get rid of this variable, too.
+    - ::construction:: **TODO**: Currently, always `0`.
 
 ### gs_shader_result [libobs-opengl implementation]
 This will be our implementation of the **shader result** for the GL subsystem that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
@@ -431,10 +416,8 @@ Our concept of a **result** implies being linked with a **param** of the same na
 
 New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
-- `layoutBinding` in the D3D11 subsystem will represent a 4-byte chunk index into the UAV memory block where the variable resides, which will be specified by the `layout(...)` block we have added to the effect language. These blocks are processed while [parsing the intermediate shaders](#Parsing-the-intermediate-shaders).
-- `layoutOffset` ::construction:: **TODO**: We are not utilizing the full layout flexibility of the GL system, as we always assume the offset is `0` and no **bindings are shared**. And, there are no foreseeable advantages to introducing the offset concept into D3D11 implementation either, so we should probably just drop any variables related to offset.
-
-The `pos` member is used to store the address of the variable in the memory chunk used to set const/uniform variables. For UAV counter variables we will reuse the same variable for indexing into the UAV memory chunks we send and receive from the shader. Basically, it will be `layoutBinding * 4`.
+- `atomicCounterIndex` in the D3D11 subsystem will represent a 4-byte chunk index into the UAV memory block where the variable resides, which will be inhertied from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members).
+- The `pos` member is used to store the address of the variable in the memory chunk used to set const/uniform variables. For UAV counter variables we will reuse the same variable for indexing into the UAV memory chunks we send and receive from the shader. Basically, it will be `atomicCounterIndex * 4`.
 
 ### gs_shader_result [libobs-d3d11 implementation]
 This will be our implementation of the **shader result** for the D3D11 subsystem that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
@@ -455,8 +438,8 @@ We introduce several descriptor variables used to initialize the UAV buffer and 
 - `uavViewDesc` is a `D3D11_UNORDERED_ACCESS_VIEW_DESC` structure for describing the UAV view. Gets passed down to [`ID3D11Device::CreateUnorderedAccessView(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createunorderedaccessview) to create the UAV view for sending the counter data into the shader.
 
 We add pointers to two buffers and a UAV view used in setting and receiving UAV data. These are created in the [`gs_shader::BuildUavBuffer(...)`](#gs_shader-BuildUavBuffer-new-function) (called from the vertex and pixel shader constructors) and have to be reinitialized in the event of `gs_vertex/pixel_shader::Rebuild(...)`.
-- `uavBuffer` is a pointer to `ID3D11Buffer` representing the UAV buffer in graphics memory. Obtained by calling [`D3D11Device::CreateBuffer(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavBd` as one of parameters.
-- `uavTxfrBuffer` is a pointer to `ID3D11Buffer` for **sending and receiving** the UAV data. Obtained by calling [`D3D11Device::CreateBuffer(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavTxfrBd` as one of parameters.
+- `uavBuffer` is a pointer to `ID3D11Buffer` representing the UAV buffer in graphics memory. Obtained by calling [`D3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavBd` as one of parameters.
+- `uavTxfrBuffer` is a pointer to `ID3D11Buffer` for **sending and receiving** the UAV data. Obtained by calling [`D3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavTxfrBd` as one of parameters.
     - analogous to `constants` buffer pointer for setting uniforms
 - `uavView` is a pointer to `ID3D11UnorderedAccessView` and is used to sending data to the UAV region in graphics memory. Obtained by calling [`ID3D11Device::CreateUnorderedAccessView(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createunorderedaccessview) with `uavBuffer` and `uavViewDesc` as arguments.
 
@@ -470,31 +453,28 @@ As we are introducing the concept of **results** that become available after the
 ## d3d11-shaderprocessor
 After `shader-parser` has [parsed the intermediate shader code](#Parsing-the-intermediate-shaders) into data structures, `d3d11-shaderprocessor` code will generate the final HLSL shader code from these data structures.
 
-Our changes here are for generating code that parses the added effect syntax for atomic counters, and utilizes the UAV variables of D3D to implement atomic counters. Unfortunately, in HLSL there is no direct analogue to `atomic_uint` type, no `atomicCounterIncrement(...)` function, and no `layout(...)` syntax of GLSL, so we translate our intermediate shader code to become other things in HLSL that needs to be generated:
+Our changes here are for generating code that parses the added effect syntax for atomic counters, and utilizes the UAV variables of D3D to implement atomic counters. Unfortunately, in HLSL there is no direct analogue to `atomic_uint` type and no `atomicCounterIncrement(...)` function, so we translate our intermediate shader code to become other things in HLSL that needs to be generated:
 - `RWStructuredBuffer<uint> __uavBuffer : register(u1);` is used to declare a UAV memory chunk in the shader that we will use for storing the atomic counter variables. Such a buffer will be added when UAV counters were encountered in the effect code, and the `uavBuffer` handle of [`gs_shader`](gs_shader-new-members-in-libobs-d3d11-implementation) will be connected to this buffer when [`gs_shader::BuildUavBuffer(...)](gs_shaderBuildUavBuffer-new-function) or `gs_vertex/pixel_shader::Rebuild(...)` is called.
-- We cannot assign and access variables inside our `__uavBuffer` by name, but we can index into it like an array of unsigned 32-bit integers. We will use the `layoutBinding` member of [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation) as an index into the buffer, which gets extracted while parsing the [`layout(...)`](#Additions-to-the-effect-language) block of the intermediate shader code.
+- We cannot assign and access variables inside our `__uavBuffer` by name, but we can index into it like an array of unsigned 32-bit integers. We will use the `atomicCounterIndex` member of [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation) as an index into the buffer (which was inherited from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members)).
 - [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) will be used to replace [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) added to the effect language.
-- So, the effect statement `atomicCounterIncrement(varName)` will be translated into something like `InterlockedAdd(__uavBuffer[0], 1)`, where `0` happened to be **layout binding** for `varName`, and `1` is because "increment" is equivalent to "add 1";
+- So, the effect statement `atomicCounterIncrement(varName)` will be translated into something like `InterlockedAdd(__uavBuffer[0], 1)`, where `0` happened to be the **atomic counter index** for `varName`, and `1` is because "increment" is equivalent to "add 1";
 
 ### ShaderProcessor::SeekUntil(...) [new function]
-This protected utility function is added for iterating through `cf_token`s of `ShaderParser` until a token matching a string is found. Used by [`ShaderProcessor::ReplaceLayout(...)`](#ShaderProcessorReplaceLayout-new-function).
+This protected utility function is added for iterating through `cf_token`s of `ShaderParser` until a token matching a string is found. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#PeekAndSkipAtomicUint-new-function).
 
 ### ShaderProcessor::SeekWhile(...) [new function]
-This protected utility function is added for iterating through `cf_token`s of `ShaderParser` for as long as tokens match a string. Used by [`ShaderProcessor::ReplaceLayout(...)`](#ShaderProcessorReplaceLayout-new-function) and [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function).
+This protected utility function is added for iterating through `cf_token`s of `ShaderParser` for as long as tokens match a string. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function) and [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function).
 
-### ShaderProcessor::ReplaceLayout(...) [new function]
-This protected function is added to parse and react to [`layout(...)`](#Additions-to-the-effect-language) syntax we have introduced to the effect language (which makes its way to the [intermediate shader code](#Parsing-the-intermediate-shaders)).
-
-As [mentioned before](#d3d11-shaderprocessor), there no direct translation for the `layout(...)` syntax of GLSL, but we use the **layout binding**  extracted from these statements as an index into the `__uavBuffer` described earlier. So, nothing is written to HLSL as we encounter a **layout** block, but for every block encountered we insert the variable **name** and **layout binding** into the mapping structure of type `std::unordered_map<std::string, unsigned int>` called `map`. It is passed by reference into the function.
+### ShaderProcessor::PeekAndSkipAtomicUint(...) [new function]
+This function as added to eat up all tokens that are part of `uniform atomic_uint myVar;` declarations. As [mentioned before](#d3d11-shaderprocessor), we will be using numeric index into the `__uavBuffer` of the shader code instead of counter variable names, so all tokens that are part of declarations for `atomic_uint`s will be completely ignored - no output will be produced. Returns `true` when one such declaration was encountered and swallowed up.
 
 ### ShaderProcessor::ReplaceAtomicIncrement(...) [new function]
-This works on translating the [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) added to the effect language into [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) statements of HLSL. The mapping structure, previously generated by calls to [`ShaderProcessor::ReplaceLayout(...)`](#ShaderProcessorReplaceLayout-new-function), is now used to translate counter **variable names** into an **index** for accessing `__uavBuffer`.
+This works on translating the [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) added to the effect language into [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) statements of HLSL. In order to translate variable name of intermediate shader code into a numeric index that can be used with `__uavBuffer` - the `params` of [`shader_parser`](#shader_parser-new-members) are scanned for the matching name and the `atomic_counter_index` of the matching **param** is used.
 
 ### ShaderProcessor::BuildString(...) [modified function]
 This one obtains tokens from the parser of the intermediate shader code, and replaces keywords of the [effect](#Effects) language into things that actually exist in HLSL. Our additions of the atomic counter syntax are no exception to these needs, and even require some additional handling. Changes are:
-- Mapping structure `uavMapping` of type `unordered_map<string, unsigned int>` is a new variable in this function. The mapping is generated by calls to [`ShaderProcessor::ReplaceLayout(...)`](#ShaderProcessorReplaceLayout-new-function) and is used inside calls to [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function).
-- [`ShaderProcessor::ReplaceLayout(...)`](#ShaderProcessorReplaceLayout-new-function) is called whenever the `layout` keyword is encountered, and will navigate tokens to parse the entire variable declaration in the intermediate shader code.
-- [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function) is called whenever `atomicCounterIncrement` keyword is encountered, and will navigate tokens to replace the entire increment statement.
+ -[`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function) is called whenever `atomicCounterIncrement` keyword is encountered, and will navigate tokens to replace the entire increment statement.
+- We also add a call to [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function), which is called after all other keywords to be converted are checked. If the function returns `true` this means `atomic_uint` declaration was encountered and will not be copied to the HLSL being generated.
 - As [mentioned before](#d3d11-shaderprocessor), we need to add `RWStructuredBuffer<uint> __uavBuffer : register(u1);` into output to declare the UAV memory block for the counters, but only for the shaders that have atomic counter variables. So, instead of `stringstream output` function variable there are now string streams `tempOutput` and `finalOutput`. `tempOutput` is being written to as tokens are being processed, just like `output` was before. During processing of the tokens, we will learn if the UAV block will be needed or not. And if it is needed, in the `finalOutput` we will insert `RWStructuredBuffer<uint> __uavBuffer : register(u1);` statement **after** `static const bool obs_glsl_compile = false` but **before** the rest of the code, which has been stored into `tempOutput`. Now `finalOutput` stream has the final HLSL code to be copied into `outputString`, which is the function argument that is passed by reference. Phew.
 
 ## d3d11-shader
