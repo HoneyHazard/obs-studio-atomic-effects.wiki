@@ -31,7 +31,7 @@
 - Atomic counters are special variables that allow safe increments (or decrements) of the counter in the parallel shader environment. The [Pixel Match Switcher ](https://github.com/HoneyHazard/PixelMatchSwitcher) plugin for OBS uses this feature of the graphics systems to count matching pixel as image data goes though the plugin's filter. Because the counting is done in the shader it works with great performance on any reasonably modern video card.
 - Atomic counters require [special treatment by D3D11](https://docs.microsoft.com/en-us/windows/win32/direct3d12/uav-counters) and [special treatment by OpenGL](https://www.khronos.org/opengl/wiki/Atomic_Counter). They need to reside in specially configured blocks of graphics memory and require highly specialized API to be initialized and used.
 - We have selected `atomic_uint` keyword to represent atomic counters being introduced into the OBS effect system. This keyword is also how the counters are represented in GLSL. Like other global variables of the effect, it must be preceded by `uniform`.
-- We have selected `atomic_increment(...)` function, also borrowed from GLSL, to perform an atomic increment on a counter.
+- We have selected `atomicCounterIncrement(...)` function, also borrowed from GLSL, to perform an atomic increment on a counter.
 
 # Effects
 
