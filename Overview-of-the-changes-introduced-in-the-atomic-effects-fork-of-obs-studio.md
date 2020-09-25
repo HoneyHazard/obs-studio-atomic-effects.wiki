@@ -183,7 +183,7 @@ This structure holds an instance of a `cf_parser` which is a c-style parser, and
 We need an incrementing counter to assign unique, increasing index for each atomic counter we encounter in the shader code. This struct is a fine place to keep it, so we add `atomic_counter_next_index` field.
 
 ### shader_var [new members]
-This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field, and we add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified by either graphics system.
+This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field. We also add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified by either graphics system. Increasing values will be assigned to indices of counters in the order of being parsed in the intermediate shader.
 
 ### shader_parser_init(...) [modified function]
 This initializes members of [`shader_var`](#shader_var-new-members). We modify it also initialize `atomic_counter_index` to `0`.
@@ -286,9 +286,9 @@ Our concept of a **result** implies being linked with a **param** of the same na
 New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
 - `buffer_id` is the ID of the [OpenGL Buffer Object](https://www.khronos.org/opengl/wiki/Buffer_Object) that will be used to interact with the atomic counter. This will be received by calling [`init_atomic_buffer(...)](#init_atomic_buffer-new-function)
-- `layout_binding` in the GL subsystem this represents the index into the indexed target `GL_ATOMIC_COUNTER_BUFFER​`.
+- `layout_binding` in the GL subsystem this represents the index into the indexed target `GL_ATOMIC_COUNTER_BUFFER​` that represents graphics data for our conters.
 - `layout_offset` in the GL subsystem we can have multiple atomic counters share the same **layout binding** but have a different offset.
-    - ::construction:: **TODO**: Currently, always `0`.
+- ::construction:: **TODO**: Currently, all our counters get assigned unique binding and the offset is always `0`. A good optimizations will be to reuse same binding but have several counter variables share the same data block being sent to and from the graphics memory.
 
 ### gs_shader_result [libobs-opengl implementation]
 This will be our implementation of the **shader result** for the GL subsystem that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
@@ -323,9 +323,11 @@ Notably, `atomicCounterIncrement(...)` (or decrement) effect statements, that we
 ### gl_write_var [modified function]
 This function writes variable declarations into GLSL, taking into account various qualifiers.
 
-We modify it to also write the `layout(...)` blocks for `atomic_uint`s.
+To support `atomic_uint`s in GLSL, the declaration must be preceded by a [`layout(...)`](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)) qualifier block. So, our declarations for atomic counters will look like this:
 
-::construction:: **TODO** reimplement without calling `snprintf`?
+`(layout binding = 1, offset = 0) uniform atomic_uint myCounter;`
+
+We modify the function to insert the **layout qualifiers** for variable declarations that are of type `atomic_uint`. We will use `atomic_counter_index` of [`shader_var`](#shader_var-new-members) as the source for **binding**.
 
 ### gl_shader_buildstring [modified function]
 Dispatches other lower-level functions for putting together GLSL code.
@@ -416,8 +418,10 @@ Our concept of a **result** implies being linked with a **param** of the same na
 
 New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
-- `atomicCounterIndex` in the D3D11 subsystem will represent a 4-byte chunk index into the UAV memory block where the variable resides, which will be inhertied from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members).
-- The `pos` member is used to store the address of the variable in the memory chunk used to set const/uniform variables. For UAV counter variables we will reuse the same variable for indexing into the UAV memory chunks we send and receive from the shader. Basically, it will be `atomicCounterIndex * 4`.
+- `atomicCounterIndex` in the D3D11 subsystem will represent index into the buffer of UAV memory of unsigned integers where variable resides. The value will be copied from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members).
+
+Reused existing member:
+- The `pos` member is being used to store the byte address of the variable in the memory chunk used to set const/uniform variables. For UAV counter variables we will reuse the same variable as the byte address into the UAV memory chunks that we send and receive from the shader. Since each counter variable will be 4 bytes, anything that is a counter will have its `pos` assigned to `atomicCounterIndex * 4`.
 
 ### gs_shader_result [libobs-d3d11 implementation]
 This will be our implementation of the **shader result** for the D3D11 subsystem that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
