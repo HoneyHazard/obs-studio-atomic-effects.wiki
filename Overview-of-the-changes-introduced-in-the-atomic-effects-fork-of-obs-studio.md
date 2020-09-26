@@ -162,7 +162,7 @@ Given a `gs_eresult_t` pointer/handle, retrieves the value of the `atomic_uint` 
 Again, no super low-level stuff here; just some memory copies. Very similar to `gs_effect_set_xyz(...)` functions (where *xyz* is a data type) except we **get** instead of **set** since the results are coming back after the draw, instead of being passed in before the draw.
 
 ### effect_setval_inline(...) [modified function]
-This is a wrapper for updating effect **parameters** with new values. In addition to some error-checkingm, the functions prevents updating `uniform` data in the shaders when the values given are no different from the current value. (so, no update should be necessary)
+This is a wrapper for updating effect **parameters** with new values. In addition to some error-checking, the functions prevents updating `uniform` data in the shaders when the values given are no different from the current value. (so, no update should be necessary)
 
 We customize the behavior to **always** force updates anytime the parameter type is `GS_SHADER_PARAM_ATOMIC_UINT`. Our atomic counters are both a **param** and a **result**, and are treated a little different from other `uniform`s by the graphics systems. So, we must ensure the value is always passed in to the shaders before every draw, even if we keep sending the same value.
 
