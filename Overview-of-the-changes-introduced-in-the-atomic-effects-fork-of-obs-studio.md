@@ -285,7 +285,7 @@ Our concept of a **result** implies being linked with a **param** of the same na
 
 New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
-- `buffer_id` is the ID of the [OpenGL Buffer Object](https://www.khronos.org/opengl/wiki/Buffer_Object) that will be used to interact with the atomic counter. This will be received by calling [`init_atomic_buffer(...)](#init_atomic_buffer-new-function)
+- `buffer_id` is the ID of the [OpenGL Buffer Object](https://www.khronos.org/opengl/wiki/Buffer_Object) that will be used to interact with the atomic counter. This will be received by calling [`init_atomic_buffer(...)`](#init_atomic_buffer-new-function)
 - `layout_binding` in the GL subsystem this represents the index into the indexed target `GL_ATOMIC_COUNTER_BUFFER​` that represents graphics data for our conters.
 - `layout_offset` in the GL subsystem we can have multiple atomic counters share the same **layout binding** but have a different offset.
 - ::construction:: **TODO**: Currently, all our counters get assigned unique binding and the offset is always `0`. A good optimizations will be to reuse same binding but have several counter variables share the same data block being sent to and from the graphics memory.
