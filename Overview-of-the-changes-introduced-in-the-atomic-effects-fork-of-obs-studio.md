@@ -48,9 +48,9 @@ Roughly speaking, the effect initialization is as follows:
 We introduce two new syntax elements to support use of the [atomic counters](#Introducing-the-atomic-counter-results) in the OBS effect language. The two are borrowed from GLSL, which, arguably, has a more user-friendly syntax for implementing atomic counters than HLSL.
 - `atomic_uint` is the variable type that will be used for the atomic counters. Like other global variables of the effect, it must be preceded by `uniform` keyword.
     `uniform atomic_uint myCounter;`
-   - Note: unlike actual GLSL, will not require and will not support the [`layout(...)`](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)#Atomic_counter_storage) qualifier in the effect code, but we will have to [generate the qualifier](#gl_write_var-modified-function) in the event the OpenGL graphics system is used.
 - `atomicCounterIncrement(...)` statement increments an atomic counter.
     `atomicCounterIncrement(myCounter);`
+- Note: unlike actual GLSL, will not require and will not support the [`layout(...)`](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)#Atomic_counter_storage) qualifier in the effect code, but we will have to [generate the qualifier](#gl_write_var-modified-function) in the event the OpenGL graphics system is used.
 
 ## Effect data structures
 
