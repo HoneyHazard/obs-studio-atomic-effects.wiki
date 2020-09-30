@@ -50,15 +50,15 @@ We introduce two new syntax elements to support use of the [atomic counters](#In
     - Example: `uniform atomic_uint myCounter;`
 - `atomicCounterIncrement(...)` statement increments an atomic counter.
     - Example: `atomicCounterIncrement(myCounter);`
-- Note: unlike actual GLSL, will not require and will not support the [`layout(...)`](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)#Atomic_counter_storage) qualifier in the effect code, but we will have to [generate the qualifier](#gl_write_var-modified-function) in the event the OpenGL graphics system is used.
+- Note: unlike actual GLSL, will not require and will not support the [`layout(...)`](https://www.khronos.org/opengl/wiki/Layout_Qualifier_(GLSL)#Atomic_counter_storage) qualifier in the effect code, but the [OpenGL graphics subsystem](#gl-subsystem) will have to [generate the qualifier](#gl_write_var-modified-function) in the event it is used.
 
 ## Effect data structures
 
-The data structures built for each effect are used to dynamically generate intermediate shader code, and provide mapping of high-level abstractions for effect variables to lower-level abstractions of shader variables. While modifying the effect data structures, we mirror existing abstractions for effect **parameters** and their pathways to shader machinery, as we introduce new abstractions and new pathways for interfacing with program and shader **results**.
+The data structures built for each effect are used to dynamically generate intermediate shader code, and provide mapping of high-level abstractions for effect variables to lower-level abstractions of shader variables. While modifying the effect data structures, we mirror existing abstractions for effect **parameters** and their pathways to the [Graphics API](#Graphics-API), as we introduce new abstractions and new pathways for interfacing with program and shader **results**.
 
 ### gs_effect [new members]
-This struct provides a high level interface for interfacing with effect parameters.
-It has an array of parameter data structures called `params`. So we also add a new member `results`, which is an array of  [`gs_effect_result`](#gs_effect_result-new-struct).
+This struct provides a high level interface for interfacing an effect parameter.
+It has an array of parameter data structures called `params` of type `gs_effect_param`. So we also add a new member `results`, which is an array of  [`gs_effect_result`](#gs_effect_result-new-struct).
 
 ### gs_effect_result [new struct]
 High level interface for working with a result. Members are:
@@ -76,42 +76,45 @@ Analogous to `pass_shaderparam`.
 ### gs_effect_pass [added members]
 Has handle pointers for vertex and pixel shaders, and an array for mapping **effect params** to **shader params**. These are used later to make passing in of parameter values possible.
 
-So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_shaderresult-new-struct), to also do the mapping of effect results to shader results, and make fetching of the results possible.
+So we add `program_results`, which is an array of [`pass_shaderresult`](#pass_shaderresult-new-struct), to also do the mapping of **effect results** to **shader results**, and make fetching of the results possible.
 
 ## Parsing the effect code
 
-`effect-parser` module has to convert [effect](#Effects) code into data structures that are then used to generate intermediate shader code. Input effect string is tokenized by whitespace, and is then processed, token by token, to build data structures representing individual behavior units of the effect. These are then used to generate intermediate versions of vertex and pixel shaders.
+`effect-parser` module converts the [effect](#Effects) code into data structures and uses them to generate intermediate shader code. Input effect string is tokenized by whitespace, and is then processed, token by token, to build data structures representing individual behavior units of the effect. These are then used to generate intermediate versions of vertex and pixel shaders, so they can be passed down to [`shader-parser`](#Parsing-the-intermediate-shaders).
 
 Here the goal was to introduce support for results and `atomic_uint` type.
 
 ### ep_param [new members]
-This data structure maintains information about individual **parameters** as they are being parsed from the effect code. Since some **parameters** are now also **atomic counter results**, we add a new field to be used with those results:
-- `is_result` gets set to `true` for any **parameter** that is also **result**. This will result in [`gs_effect_result`](#gs_effect_result-new-struct) being instantiated for every **param** marked with this flag.
+This data structure maintains information about individual **effect parser parameters** as they are being parsed from the effect code. Since some **parameters** are now also **results**, we add a new field to be used with those results:
+- `is_result` gets set to `true` for any **parameter** that is also **result**. This will later lead to [`gs_effect_result`](#gs_effect_result-new-struct) being instantiated for every **param** marked with this flag.
 
 ### ep_param_init(...) [modified function]
-Assigns fields to [`ep_param`](#ep_param-new-members). Modified to assign the new field `is_result`.
+Assigns fields to [`ep_param`](#ep_param-new-members). Modified to receive and assign the new field `is_result`.
 
 ### ep_parse_param(...) [modified function]
-Calls [`ep_param_init(...)`](#ep_param_init-modified-function) and makes sure no erroneous symbols follow the param declaration.
+Calls [`ep_param_init(...)`](#ep_param_init-modified-function) with values received from [`ep_parse_other(...)`](#ep_parse_other-modified-function) and makes sure no erroneous symbols follow the **param** declaration.
 
-Our modifications here are limited propagating `is_result`, inputs variables to `ep_param_init(...)`.
+Our modifications here are limited to propagating `is_result` value to `ep_param_init(...)`.
 
 ### ep_parse_other(...) [modified function]
-This function is for parsing anything in the effect code that is **not** whitespace, `struct`, `technique`, or `sampler_state`. It has variables for reacting to `property`, `const`, `type`, and activates functions for parsing `functions`s and `param`s. Our modifications are for special handling of the [`atomic_uint`](#Additions-to-the-effect-language) results.
-- `is_result` variable is added, and is set to `true` when `atomic_uint` type token is encountered.
+This function is for parsing anything in the effect code that is **not** whitespace, `struct`, `technique`, or `sampler_state`. The function has variables for reacting to `property`, `const`, and `type` keywords, and activates functions for parsing `functions`s and `param`s. Our modifications are for special handling of the [`atomic_uint`](#Additions-to-the-effect-language) results.
+- `is_result` variable is added, and is set to `true` whenever `atomic_uint` type token is encountered.
 - call to [`ep_parse_param(...)`](#ep_parse_param-modified-function) also passes `is_result` variable to the function
 
 ## Writing intermediate shaders
-After the effect code is parsed into data structures, these data structures are used to generate intermediate shader code for vertex and pixel shaders. The modifications here allow declarations for atomic counters to be properly regenerated
+After the effect code is parsed into data structures, these data structures are used to generate the **intermediate shader code** (so it can be processed later by the [`shader-parser`](#Parsing-the-intermediate-shaders)). During this building of the intermediate shader code for a vertex/pixel shader, a mapping is constructed so that higher level **effect params** can be linked with corresponding lower-level **shader params**.
+
+The additions here are for constructing analogous mapping between **effect results** and **shader results**.
 
 ### ep_write_param(...) [modified function]
-This function is for generating **param** declarations in the intermediate shader code. We teach it to append a **param** name that is also a **result** to the list of results.
-- Receives a pointer `used_results`, which is an array of strings representing names of the **results** used in the effect. If the [`ep_param`](#ep_param-new-members), that is also passed as input, is marked as a **result**, it is appended to `used_results`, which is analogous to the input parameter `used_params` in the same function.
+This function receives a pointer to [`ep_param`](#ep_param-new-members) as input and writes the **param's** declarations in the intermediate shader code. It also appends a name of every used **param** to the array `used_params`.
+
+We teach the function to also append a **param** name, that is also a **result**, to the list of **results**. It will now receive a pointer `used_results`, which is an array of strings representing names of the **results** used in the effect. If the [`ep_param`](#ep_param-new-members), passed into the function, is marked with the `is_result` flag, it is appended to `used_results`.
 
 ### ep_write_func_param_deps(...), ep_write_func_func_deps(...), ep_write_func(...), ep_makeshaderstring(...) [modified functions]
-These functions call each other and other lower level functions as the intermediate shader is being built from the data structures representing it.
+These functions call each other and other lower level functions as the intermediate shader is being built from the data structures representing it. They maintain `used_params` - an array of strings representing **params** that were encountered, to be eventually passed down to [`ep_write_param(...)`](#ep_write_param-modified-function), where a name is appended to the array for every used **param**.
 
-They are all modified so that `used_results`, an array of strings representing names of the **results** used in the effect, can make its way to [`ep_write_param(...)`](#ep_write_param-modified-function) function, where it can be updated.
+They are all modified so that `used_results`, an array of strings representing names of the **results** used in the effect, can also make its way to [`ep_write_param(...)`](#ep_write_param-modified-function) function, where it can be updated for every used **result**.
 
 ### ep_compile_result(...) [new function]
 - Takes as input a name for a **result** and a pointer to an allocated [`gs_effect_result`](#gs_effect_result-new-struct) so its fields can be initialized.
@@ -119,33 +122,35 @@ They are all modified so that `used_results`, an array of strings representing n
 - A string of param/result name is also duplicated into `gs_effect_result`.
 
 ### ep_compilepass_shaderresults(...) [new function]
-This function is responsible for building mapping between higher level handles of **effect results** and lower level handles of **shader results**.
+This function is responsible for building mapping between higher level handles of **effect results** and lower level handles of **shader results**, and also invokes mapping between **effect params** and **effect results**.
 
 For every **result name** in the input array of strings `used_results`:
 - Fetches a pointer to [`gs_effect_result`](#gs_effect_result-new-struct) from the `effect_parser` that corresponds to the **result name**.
+- Calls [`ep_compile_result(...)`](#ep_compile_result-new-function) so [`gs_effect_result`](#gs_effect_result-new-struct) receives a pointer to corresponding `gs_effect_param`.
 - Finds a pointer/handle of type [`gs_sresult_t`](#gs_sresult_t-new-typedef) from `gs_shader_t` that correspots to the **result name**.
-- The mapped pair of handles, represented by [`pass_shaderresult`](#pass_shaderresult-new-struct), is appended to the `pass_results` array, which is passed in by pointer.
+- The mapped pair of result handles, represented by [`pass_shaderresult`](#pass_shaderresult-new-struct), is appended to the `pass_results` array, which is passed in by pointer.
 
 Analogous to `ep_compile_pass_shaderparams(...)`.
 
 ### ep_compile_pass_shader [modified function]
 This function invokes generation of shader strings for either vertex or pixel shader. While doing so, it also generates mapping of **effect parameters** to **shader parameters**, which is used later to make setting of **params** possible.
 
-We need to integrate results into the generation of intermediate shader code. We also need to provide a mapping of **effect results** to **shader results**, very similar to how it is done for **params**, so the **result** retrieval works.
+We need to provide a mapping of **effect results** to **shader results**, very similar to how it is done for **params**, so the **result** retrieval works. Mapping between **effect results** and corresponding **effect params** will also be indirectly invoked.
 
 - Add variable `used_results`, which is an array of strings representing names of results used in the shader. `used_results` is updated during the calls to [`ep_makeshaderstring(...)`](#ep_write_func_param_deps-ep_write_func_func_deps-ep_write_func-ep_makeshaderstring-modified-functions).
     - This is analogous to how `used_params` is worked with.
 - Obtain a pointer variable `pass_results` of type [`pass_shaderresult`](#pass_shaderresult-new-struct). It is pointing to the data member `program_results` of `ep_pass` pointer, and will be modified in-place to retain the **results** mapping in `ep_pass` data structure
-     - Similar to `vertshader_params` and `pixelshader_params` members of `ep_pass`.
+    - Similar to `vertshader_params` and `pixelshader_params` members of `ep_pass`.
 - Add a call to [`ep_compilepass_shaderresults(...)`](#ep_compilepass_shaderresults-new-function). `used_results` and `pass_results` variables are passed in. `pass_results` will be updated.
     - Analogous to how `ep_compile_pass_shaderparams(...)` is called.
+    - Also will result in **effect results** receiping pointers to corresponding **effect params**.
 
 # Interacting with the effects
-In a typical scenario the effect user obtains handles to an effect's **parameters**, and uses those handles to pass the parameters to the effect, so the values can be passed down to the lower level layers and eventually end up in the actual shader machinery.
+In a typical scenario the effect user obtains handles to an effect's **parameters**, and uses those handles to pass the parameters to the effect, so the values can be passed down to the lower level layers and eventually end up in the actual graphics system and shader machinery.
 
-We have to expand the usage to allow use of the **results**. Similarly to **params**, the user will be able to lookup **result** handles by name. The user will then be able to retrieve result values from the result handles.
+We have to expand the usage to include the **results**. Similarly to **params**, the user will be able to lookup **result** handles by name. The user will then be able to retrieve result values from the result handles.
 
-The **result** variables are also connected to **param** variables of the same name. `atomic_uint` will require a new type of param that is **not** `int`, and also requires some special care when using it as a parameter.
+The **result** variables are also connected to **param** variables of the same name. `atomic_uint` will require a new type of **param** that is **not** `int`, and also requires some special care by either graphics system when using it as a parameter.
 
 ### gs_effect_get_result_by_name(...) [new function]
 Obtains a `gs_eresult_t` pointer by name. This handle can then be used by [`gs_effect_get_atomic_uint_result(...)`](#gs_effect_get_atomic_uint_result-new-function) to obtain an effect result.
@@ -153,7 +158,7 @@ Obtains a `gs_eresult_t` pointer by name. This handle can then be used by [`gs_e
 Analogous to [`gs_effect_get_param_by_name(...)`](https://obsproject.com/docs/reference-libobs-graphics-effects.html#c.gs_effect_get_param_by_name).
 
 ### gs_effect_set_atomic_uint(...) [new function]
-This allows you pass a value to an unsigned integer atomic counter in the shader like you would set any other **param**. Nothing new here except the new parameter type that will be used with the `atomic_uint` variable in the effect code. All lower-level details are in other functions.
+This allows you pass a value to an unsigned integer atomic counter in the shader like you would set any other **param**. Nothing new here, except the new parameter type that will be used with the `atomic_uint` variable in the effect code. All lower-level details are in other functions.
 
 Analogous to [`gs_effect_set_int(...)`](https://obsproject.com/docs/reference-libobs-graphics-effects.html#c.gs_effect_set_int).
 
@@ -163,7 +168,7 @@ Given a `gs_eresult_t` pointer/handle, retrieves the value of the `atomic_uint` 
 Again, no super low-level stuff here; just some memory copies. Very similar to `gs_effect_set_xyz(...)` functions (where *xyz* is a data type) except we **get** instead of **set** since the results are coming back after the draw, instead of being passed in before the draw.
 
 ### effect_setval_inline(...) [modified function]
-This is a wrapper for updating effect **parameters** with new values. In addition to some error-checking, the functions prevents updating `uniform` data in the shaders when the values given are no different from the current value. (so, no update should be necessary)
+This is a wrapper for updating effect **parameters** with new values. In addition to some error-checking, the functions prevents updating `uniform` data in the shaders when the values given are no different from the previously assigned value. (so, no update should be necessary)
 
 We customize the behavior to **always** force updates anytime the parameter type is `GS_SHADER_PARAM_ATOMIC_UINT`. Our atomic counters are both a **param** and a **result**, and are treated a little different from other `uniform`s by the graphics systems. So, we must ensure the value is always passed in to the shaders before every draw, even if we keep sending the same value.
 
@@ -174,17 +179,17 @@ This is a cleanup function for [`gs_effect_pass`](#gs_effect_pass-added-members)
 This is a cleanup function for [`gs_effect`](#gs_effect-new-members). We modify it to also cleanup the newly introduced `results` array.
 
 # Parsing the intermediate shaders
-Parses the intermediate vertex and pixel shaders generated by the [`effect-parser`](#Parsing-the-effect-code). Data structures are generated to represent the shader behavior. This allows reformatting the intermediate shader into GLSL or HLSL code.
+`shader-parser` processes the intermediate vertex and pixel shader code generated by the [`effect-parser`](#Parsing-the-effect-code). Data structures are generated to represent the shader behavior. This allows reformatting the intermediate shader into GLSL or HLSL code, depending on which graphics subsystem is sued.
 
-Our changes here are for supporting **results**, and for assigning a unique index for each **atomic counter** variable, so either graphics system will be ready for its specific handling of the counters.
+Our changes here are for supporting **results**, and for assigning a unique index for each **atomic counter** variable, so either graphics system will be ready to allocate resources for its specialized handling of the counters.
 
 ### shader_parser [new members]
-This structure holds an instance of a `cf_parser` which is a c-style parser, and has array for **params**, **structs**, **samplers**, and **funcs**.
+This structure holds an instance of a `cf_parser` which is a c-style parser, and has arrays of data structures for **params**, **structs**, **samplers**, and **funcs**.
 
-We need an incrementing counter to assign unique, increasing index for each atomic counter we encounter in the shader code. This struct is a fine place to keep it, so we add `atomic_counter_next_index` field.
+We need an incrementing counter to assign unique, increasing index for each atomic counter we encounter in the intermediate shader code. This struct seems to be a fine place to keep the next index to be assigned, so we add `atomic_counter_next_index` integer field.
 
 ### shader_var [new members]
-This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` field. We also add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified by either graphics system. Increasing values will be assigned to indices of counters in the order of being parsed in the intermediate shader.
+This struct represents a variable in a shader code. We want results to be special kind of variables, so we add `is_result` flag to the fields. We also add `atomic_counter_index` so that each `atomic_uint` variable can be uniquely identified in preparation to be handled by either graphics system. Increasing values will be assigned to indices of counters in the order of being parsed in the intermediate shader.
 
 ### shader_parser_init(...) [modified function]
 This initializes members of [`shader_var`](#shader_var-new-members). We modify it to also initialize `atomic_counter_index` to `0`.
