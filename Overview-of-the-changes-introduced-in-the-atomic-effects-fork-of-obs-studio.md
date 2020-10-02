@@ -305,7 +305,9 @@ New members are:
 - ::construction:: **TODO**: Currently, all our counters get assigned unique binding and the offset is always `0`. A good optimizations will be to reuse same binding but have several counter variables with **different offsets** into the shared memory block of the **same binding**.
 
 ### gs_shader_result [libobs-opengl implementation]
-This will be our implementation of the [shader result](#gs_shader_result-new-struct) for the GL subsystem, that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
+This will be our implementation of the [shader result](#gs_shader_result-new-struct) for the GL subsystem.
+
+Members are:
 - `name`: name of the result
 - `param`: pointer to [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-opengl-implementation), which has fields with low-level details for interacting with atomic counter params/results.
 - `cur_value` data array where retrieved result data will be stored
@@ -432,37 +434,35 @@ New members are:
 - `is_result` when `true` indicates this **param** also has an associated **result**
 - `atomicCounterIndex` in the D3D11 subsystem will represent index into the buffer of UAV memory of unsigned integers where variable resides. The value will be copied from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members).
 
-Reused existing member:
+Situational repurposing of an existing member:
 - The `pos` member is being used to store the byte address of the variable in the memory chunk used to set const/uniform variables. For UAV counter variables we will reuse the same variable as the byte address into the UAV memory chunks that we send and receive from the shader. Since each counter variable will be 4 bytes, anything that is a counter will have its `pos` assigned to `atomicCounterIndex * 4`.
 
 ### gs_shader_result [libobs-d3d11 implementation]
-This will be our implementation of the [shader result](#gs_shader_result-new-struct) for the D3D11 subsystem that is accessed in platform-agnostic sections of the code by [`gs_sresult_t`](#gs_sresult_t-new-typedef) pointer handles. Members are:
+This will be our implementation of the [shader result](#gs_shader_result-new-struct) for the D3D11 subsystem.
+
+Members are:
 - `name`: name of the result
 - `param`: pointer to [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation), which has fields with low-level details for interacting with UAV counter params/results.
 - `curValue` data array where retrieved result data will be stored
 
 ### gs_shader [new members in libobs-d3d11 implementation]
-This is the D3D11-specific definition for representing an active shader.
+This is the D3D11-specific definition for representing an active shader. Among other things, it has  `params` member, which is a vector of [`gs_shader_param`](#gs_shader_param-new-members-in-d3d11-implementation), which partakes in passing the **param** values to the shader before the draw. So, we add `results`, which is a vector of [`gs_shader_result`](#gs_shader_result-libobs-d3d11-implementation), and will partake in fetching the **results** after the draw.
 
-We add `results`, which is a vector of [`gs_shader_result`](#gs_shader_result-libobs-d3d11-implementation)
-- This addition is analogous to the existing member `params`, which is a vector of [`gs_shader_param`](#gs_shader_param-new-members-in-d3d11-implementation).
-
-We introduce several descriptor variables used to initialize the UAV buffer and its use. They are initialized in the [`gs_shader::BuildUavBuffer(...)`](#gs_shaderBuildUavBuffer-new-function) (called from the vertex and pixel shader constructors) and are reused in `gs_vertex/pixel_shader::Rebuild(...)`.
+The class also holds const data size and descriptor used for initializing the const/uniform buffer. So, we introduce UAV data size and several descriptor variables used to initialize the UAV buffer and its use. The descriptors are initialized in the [`gs_shader::BuildUavBuffer(...)`](#gs_shaderBuildUavBuffer-new-function) (called from the vertex and pixel shader constructors) and are reused in [`gs_vertex/pixel_shader::Rebuild(...)`](#gs_vertexpixel_shaderRebuild-modified-functions).
 - `uavBd` is a `D3D11_BUFFER_DESC` structure for describing the UAV buffer. Gets passed down to [`ID3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) to create the UAV buffer in graphics memory.
-- `uavTxfrBd` is a `D3D11_BUFFER_DESC` structure for describing the UAV transfer buffer. Gets passed down to [`ID3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) to create a transfer buffer for transferring UAV between the system memory and graphics memory.
-    - analogous to `bd` which is a `D3D11_BUFFER_DESC` used in initializing the constants buffer that sets uniforms.
+- `uavTxfrBd` is a `D3D11_BUFFER_DESC` structure for describing the UAV transfer buffer. Gets passed down to [`ID3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) to create a transfer buffer for transferring data back and forth between the system memory and the UAV graphics memory.
+    - analogous to `bd` which is a `D3D11_BUFFER_DESC` used in initializing the constants buffer that transfers uniforms' data to the graphics memory.
 - `uavViewDesc` is a `D3D11_UNORDERED_ACCESS_VIEW_DESC` structure for describing the UAV view. Gets passed down to [`ID3D11Device::CreateUnorderedAccessView(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createunorderedaccessview) to create the UAV view for sending the counter data into the shader.
 
-We add pointers to two buffers and a UAV view used in setting and receiving UAV data. These are created in the [`gs_shader::BuildUavBuffer(...)`](#gs_shader-BuildUavBuffer-new-function) (called from the vertex and pixel shader constructors) and have to be reinitialized in the event of `gs_vertex/pixel_shader::Rebuild(...)`.
+Finally, the class holds pointer to a D3D11 interface for the buffer used in setting const/uniform data. So, we add pointers to the two buffers and a UAV view used in setting and receiving UAV data. These are created in the [`gs_shader::BuildUavBuffer(...)`](#gs_shader-BuildUavBuffer-new-function) (called from the vertex and pixel shader constructors) and have to be reinitialized in the event of [`gs_vertex/pixel_shader::Rebuild(...)`](#gs_vertexpixel_shaderRebuild-modified-functions).
 - `uavBuffer` is a pointer to `ID3D11Buffer` representing the UAV buffer in graphics memory. Obtained by calling [`D3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavBd` as one of parameters.
 - `uavTxfrBuffer` is a pointer to `ID3D11Buffer` for **sending and receiving** the UAV data. Obtained by calling [`D3D11Device::CreateBuffer(...)]`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer) with `uavTxfrBd` as one of parameters.
     - analogous to `constants` buffer pointer for setting uniforms
 - `uavView` is a pointer to `ID3D11UnorderedAccessView` and is used to sending data to the UAV region in graphics memory. Obtained by calling [`ID3D11Device::CreateUnorderedAccessView(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createunorderedaccessview) with `uavBuffer` and `uavViewDesc` as arguments.
 
-
 ### device_draw(...) [modified function in libobs-d3d11 implementation]
 
-This function encapsulates much of the draw activity, including loading vertex buffer, updating blend, raster, Z-stencil states, view+proj matrix, uploading shader parameters, and drawing primitives.
+This function encapsulates much of a typical draw activity, including loading vertex buffer, updating blend, raster, Z-stencil states, view+proj matrix, invoking `UploadParams(...)` on **shader parameters** to **vertex** and **pixel** shaders, and finally drawing primitives. It is called from `gs_draw(...)`.
 
 As we are introducing the concept of **results** that become available after the draw, we add a call to [`gs_shader::DownloadResults(...)`](#gs_shaderDownloadResults-new-function) on the **vertex** and **pixel** shaders, after the primitive draw has finished.
 
@@ -473,31 +473,31 @@ Our changes here are for generating code that parses the added effect syntax for
 - `RWStructuredBuffer<uint> __uavBuffer : register(u1);` is used to declare a UAV memory chunk in the shader that we will use for storing the atomic counter variables. Such a buffer will be added when UAV counters were encountered in the effect code, and the `uavBuffer` handle of [`gs_shader`](gs_shader-new-members-in-libobs-d3d11-implementation) will be connected to this buffer when [`gs_shader::BuildUavBuffer(...)](gs_shaderBuildUavBuffer-new-function) or `gs_vertex/pixel_shader::Rebuild(...)` is called.
 - We cannot assign and access variables inside our `__uavBuffer` by name, but we can index into it like an array of unsigned 32-bit integers. We will use the `atomicCounterIndex` member of [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation) as an index into the buffer (which was inherited from `atomic_counter_index` of  [`shader_var`](#shader_var-new-members)).
 - [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) will be used to replace [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) added to the effect language.
-- So, the effect statement `atomicCounterIncrement(varName)` will be translated into something like `InterlockedAdd(__uavBuffer[0], 1)`, where `0` happened to be the **atomic counter index** for `varName`, and `1` is because "increment" is equivalent to "add 1";
+- So, an effect statement `atomicCounterIncrement(varName)` will need to be translated into `InterlockedAdd(__uavBuffer[0], 1)`, where `0` happened to be the **atomic counter index** for `varName`, and `1` is because "increment" is equivalent to "add 1 and assign";
 
 ### ShaderProcessor::SeekUntil(...) [new function]
-This protected utility function is added for iterating through `cf_token`s of `ShaderParser` until a token matching a string is found. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#PeekAndSkipAtomicUint-new-function).
+This protected utility function is added for iterating through `cf_token`s of `ShaderParser` until a token matching a string is found. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#PeekAndSkipAtomicUint-new-function) and [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function) functions.
 
 ### ShaderProcessor::SeekWhile(...) [new function]
-This protected utility function is added for iterating through `cf_token`s of `ShaderParser` for as long as tokens match a string. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function) and [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function).
+This protected utility function is added for iterating through `cf_token`s of `ShaderParser` for as long as tokens match a string. Used by [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function) and [`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function) functions.
 
 ### ShaderProcessor::PeekAndSkipAtomicUint(...) [new function]
 This function as added to eat up all tokens that are part of `uniform atomic_uint myVar;` declarations. As [mentioned before](#d3d11-shaderprocessor), we will be using numeric index into the `__uavBuffer` of the shader code instead of counter variable names, so all tokens that are part of declarations for `atomic_uint`s will be completely ignored - no output will be produced. Returns `true` when one such declaration was encountered and swallowed up.
 
 ### ShaderProcessor::ReplaceAtomicIncrement(...) [new function]
-This works on translating the [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) added to the effect language into [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) statements of HLSL. In order to translate variable name of intermediate shader code into a numeric index that can be used with `__uavBuffer` - the `params` of [`shader_parser`](#shader_parser-new-members) are scanned for the matching name and the `atomic_counter_index` of the matching **param** is used.
+This works on translating the [`atomicCounterIncrement(...)`](#Additions-to-the-effect-language) statement added to the effect language into [`InterlockedAdd(...)`](https://docs.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd) statements of HLSL. In order to translate variable name of intermediate shader code into a numeric index that can be used with `__uavBuffer` - the `params` array of [`shader_parser`](#shader_parser-new-members) is scanned for [`shader_var`](#shader_var-new-members) with the matching name and the `atomic_counter_index` of that **shader variable** is used.
 
 ### ShaderProcessor::BuildString(...) [modified function]
-This one obtains tokens from the parser of the intermediate shader code, and replaces keywords of the [effect](#Effects) language into things that actually exist in HLSL. Our additions of the atomic counter syntax are no exception to these needs, and even require some additional handling. Changes are:
+This one obtains tokens from the parser of the intermediate shader code, and replaces keywords of the [effect](#Effects) language into things that actually exist in HLSL, so the final HLSL string is constructed. Our additions of the atomic counter syntax are no exception to these needs, and even require some additional handling. Changes are:
  -[`ShaderProcessor::ReplaceAtomicIncrement(...)`](#ShaderProcessorReplaceAtomicIncrement-new-function) is called whenever `atomicCounterIncrement` keyword is encountered, and will navigate tokens to replace the entire increment statement.
-- We also add a call to [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function), which is called after all other keywords to be converted are checked. If the function returns `true` this means `atomic_uint` declaration was encountered and will not be copied to the HLSL being generated.
-- As [mentioned before](#d3d11-shaderprocessor), we need to add `RWStructuredBuffer<uint> __uavBuffer : register(u1);` into output to declare the UAV memory block for the counters, but only for the shaders that have atomic counter variables. So, instead of `stringstream output` function variable there are now string streams `tempOutput` and `finalOutput`. `tempOutput` is being written to as tokens are being processed, just like `output` was before. During processing of the tokens, we will learn if the UAV block will be needed or not. And if it is needed, in the `finalOutput` we will insert `RWStructuredBuffer<uint> __uavBuffer : register(u1);` statement **after** `static const bool obs_glsl_compile = false` but **before** the rest of the code, which has been stored into `tempOutput`. Now `finalOutput` stream has the final HLSL code to be copied into `outputString`, which is the function argument that is passed by reference. Phew.
+- We also add a call to [`ShaderProcessor::PeekAndSkipAtomicUint(...)`](#ShaderProcessorPeekAndSkipAtomicUint-new-function), which is called after all other keywords are checked for a need of conversion. If the function returns `true` - this means `atomic_uint` declaration was encountered, and all tokens of the declaration statement will be be skipped in the HLSL.
+- As [mentioned before](#d3d11-shaderprocessor), we need to add `RWStructuredBuffer<uint> __uavBuffer : register(u1);` into output to declare the UAV memory block for the counters, but only for the shaders that have atomic counter variables. So, instead of `stringstream output` function variable there are now string streams `tempOutput` and `finalOutput`. `tempOutput` is being written to as tokens are being processed, just like `output` was before. During processing of the tokens, we will learn if the UAV block will be needed or not. And if it is needed, in the `finalOutput` we will insert `RWStructuredBuffer<uint> __uavBuffer : register(u1);` statement **after** `static const bool obs_glsl_compile = false` but **before** the rest of the code, which has been constructed in `tempOutput`. Now `finalOutput` stream has the final HLSL code to be copied into `outputString`, which is the function argument that is passed by reference. Phew.
 
 ## d3d11-shader
 
 Defines much of the functionality for initializing and interacting with an active HLSL shader.
 
-Changes here will be for adding the needed structure for **results**, initializing all the D3D11 structures needed for interacting with the UAV buffer containing atomic counter variables, and using it.
+Changes here will be for adding the needed structure and logic for **results**, initializing all the D3D11 device and context handles needed for interacting with the UAV buffer containing atomic counter variables, and using them.
 
 ### gs_shader_get_result_by_name(...) [libobs-d3d11 implementation]
 Implements [`gl_shader_get_result_by_name(...)`](#gs_shader_get_result_by_name-new-function-signature) function signature for the GL subsystem.
@@ -515,29 +515,34 @@ Implements [`gs_shader_get_result(...)`](#gs_shader_get_result-new-function-sign
 Just copies data into destination pointer from the `curValue` data array of [`gs_shader_result`](#gs_shader_result-libobs-d3d11-implementation).
 
 ### gs_shader::BuildUavBuffer(...) [new function]
-Iterates through the vector of [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation). For each **param** that is also a **result**, uses `pos` member to determine the largest value of the mapping index, so the required size of the UAV block is known. Once this size, `uavSize`, is known, and is not zero, initializes the `uavBd`, `uavTxfrBd`, and `uavViewDesc` descriptors, and uses them to create the `uavBuffer` and `uavTxfrBuffer`, and `uavView` of [`gs_shader`](#gs_shader-new-members-in-libobs-d3d11-implementation), which are all required for sending data to and from the UAV graphics memory.
+Iterates through the vector of [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation). For each **param** that is also a **result**, uses `pos` member to determine the largest value of the mapping index, so the required size of the UAV block is known. Once this size, `uavSize`, is known, and is not zero, initializes the `uavBd`, `uavTxfrBd`, and `uavViewDesc` descriptors, and uses them to create the `uavBuffer` and `uavTxfrBuffer`, and `uavView` of the [`gs_shader`](#gs_shader-new-members-in-libobs-d3d11-implementation), which are used for sending data to and from the UAV graphics memory.
 
-Analogous to the behavior of `gs_shader::BuildConstantBuffer(...)`, except there is more low-level complexity due to UAV use and support for bi-directional data flow.
+Analogous to the behavior of `gs_shader::BuildConstantBuffer(...)`, except there is some additional complexity due to UAV use and support for bi-directional data flow.
+
+### gs_vertex/pixel_shader::Rebuild(...) [modified functions]
+These functions reconstruct a vertex or pixel shader, maintaining the descriptors for const/uniform buffer but reinstantiating the const buffer and making sure all params work in the new instance of the shader.
+
+Similarly to how const data is handled, we maintain the `uavBd`, `uavTxfrBd`, and `uavViewDesc` descriptors, but we create new instances of the `uavBuffer` and `uavTxfrBuffer`, and `uavView` of [`gs_shader`](#gs_shader-new-members-in-libobs-d3d11-implementation), which are required for sending data to and from the UAV graphics memory.
 
 ### gs_shader::UpdateParam(...) [modified function]
-This function adjusts `constData` data array, passed by reference, in response to an input `gs_shader_param`. The `pos` member of each **param** dictates where in the **const data** (uniform) chunk the param's data will go. When new or modified **param** data is to be inserted into the chunk of const data, a pass-by-reference boolean `uploadConst` is set to `true`, to flag that the const data will need to be uploaded to refresh the uniform variables.
+This function adjusts `constData` data array, passed by reference, in response to an input `gs_shader_param`. The `pos` member of each **param** dictates where in the **const data** (uniform) memory chunk the param's data will go. When new or modified **param** data is due to be inserted into the chunk of const data, a pass-by-reference boolean `uploadConst` is set to `true`, to flag that the const data will need to be uploaded to refresh the uniform variable(s).
 
-We mirror this arrangement as we add support for sending UAV memory chunks to the shaders, triggered a **param** that needs it:
-- We add `uavData` data array that is passed in by reference. It will be adjusted in response to the input **param** when it is of type `GS_SHADER_PARAM_ATOMIC_UINT`. Once again, `pos` member of each **param** is used as a mapping index, except this time it's indexing into the UAV data instead of the const/uniform data.
-- We add `uploadUav`, a boolean passed by reference, that will get set to `true` whenever the input `gs_shader_param` is of type `GS_SHADER_PARAM_ATOMIC_UINT`. We always force UAV data refresh anytime a UAV variable is encountered - even if the UAV memory chunk appears unchanged. We want UAV counters to be set to predictable values as we begin drawing with the effect.
+We mirror this arrangement as we add support for sending UAV memory chunks to the shaders, triggered by the **counter params+results** that need it:
+- We add `uavData` data array that is passed into the function by reference. It will be adjusted in response to the input **param** when it is of type `GS_SHADER_PARAM_ATOMIC_UINT`. Once again, `pos` member of each **param** is used as a mapping index, except this time it's indexing into the UAV data instead of the const/uniform data.
+- We add `uploadUav`, a boolean passed by reference, that will need to be set to `true` whenever an input [`gs_shader_param`](#gs_shader_param-new-members-in-libobs-d3d11-implementation) is of type `GS_SHADER_PARAM_ATOMIC_UINT`. We always force UAV data refresh anytime a UAV variable is encountered - even if the UAV memory chunk appears unchanged. We want UAV counters to be set to predictable values as we begin drawing with the effect.
 
 ### gs_shader::UploadParams(...) [modified function]
-This function initializes the `constData` data array and then calls [`gs_shader::UpdateParam(...)`](#gs_shaderUpdateParam-modified-function) on every **param** of [`gs_shader`](#gs_shader-new-members-in-libobs-d3d11-implementation). If `uploadConst` flag gets set, it uses [`ID3D11DeviceContext::Map(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-map) to map the `constants` buffer to upload the uniforms **before the draw**.
+This function initializes a local variable `constData`, which is data vector, and then calls [`gs_shader::UpdateParam(...)`](#gs_shaderUpdateParam-modified-function) on every **param** of [`gs_shader`](#gs_shader-new-members-in-libobs-d3d11-implementation) until `constData` contains all the values to be assigned to the uniforms. If new or modified param data was encountered during the updates - the `uploadConst` flag gets set, and the function uses [`ID3D11DeviceContext::Map(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-map) to map the `constants` buffer, so the constructed data block in `constData` is copied and ends up in this const/uniform buffer.
 
-We mirror this structure as we introduce UAV counter results. We add `uavData` data array and `uploadUav` boolean, and we also process these by [`gs_shader::UpdateParam(...)`](#gs_shaderUpdateParam-modified-function). If `uploadUav` flag is set:
+We mirror this structure as we introduce UAV counter results. We add `uavData` data array and `uploadUav` boolean, and we also process these by [`gs_shader::UpdateParam(...)`](#gs_shaderUpdateParam-modified-function). If any of the params were atomic counter results, the `uploadUav` flag is set and:
 - We call [`ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-omsetrendertargetsandunorderedaccessviews) to activate our **UAV view**
 - Call [`ID3D11DeviceContext::Map(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-map) on the `uavTxfrBuffer` to load the transfer buffer.
 - Call [ID3D11DeviceContext::CopyResource(...)](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copyresource) to deliver the data from `uavTxfrBuffer` to the `uavBuffer` in graphics memory.
 
 ## gs_shader::DownloadResults(...) [new function]
 **After the draw** we need to download the UAV data back:
-- Add a local data vector `resultsData` to receive the UAV memory chunk.
-- As we work in the opposite direction, we call [ID3D11DeviceContext::CopyResource(...)](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copyresource) first to copy data from `uavBuffer` in graphics memory to the `uavTxfrBuffer` in the system memory.
+- Add a local veriable, data vector `resultsData` to receive the UAV memory chunk.
+- As we work in the opposite direction, we call [ID3D11DeviceContext::CopyResource(...)](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copyresource) first to copy data from `uavBuffer` in the graphics memory to the `uavTxfrBuffer` in the system memory.
 - Then use [`ID3D11DeviceContext::Map(...)`](https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-map) to copy data from `uavTxfrBuffer` to the `resultsData` vector.
 - Finally, copy data from the `resultsData` vector to individual [`gs_shader_result`](#gs_shader_result-libobs-d3d11-implementation), using the `pos` member of each **result** as a mapping index.
 
