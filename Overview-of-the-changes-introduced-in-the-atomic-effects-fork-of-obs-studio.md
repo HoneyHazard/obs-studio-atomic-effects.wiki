@@ -23,8 +23,6 @@
     - [d3d11-subsystem](#d3d11-subsystem)
     - [d3d11-shaderprocessor](#d3d11-shaderprocessor)
     - [d3d11-shader](#d3d11-shader)
-7. [OBSQTDisplay](#OBSQTDisplay)
-
 
 # Introducing the atomic counter results
 
